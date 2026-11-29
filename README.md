@@ -80,5 +80,3 @@ nice -n 10 cmake --build build --config Release -j 4
 # Asset Credits
 
 credit to Chris Haugen for the theme (Morning Mandolin)[https://www.youtube.com/watch?v=jDQgLlmCivI]
-
-By [Clark Peng](https://clarkipeng.github.io)
