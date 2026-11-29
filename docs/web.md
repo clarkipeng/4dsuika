@@ -27,5 +27,5 @@ Chrome on the lab PC, 1280×800: 45–55 fps in play at the default quality. Emu
 
 ## itch
 
-The HTML5 upload goes to the `html5` channel with `butler push build-web/web.zip werus23/4d-suika:html5` (butler lives in the gitignored `tools/butler/`), and only with the PI's word.
+The HTML5 upload goes to the `html5` channel with `butler push build-web/web.zip werus23/4d-suika:html5` (butler lives in the gitignored `tools/butler/`).
 The page marks it "played in the browser", with fullscreen and mobile-friendly on.
