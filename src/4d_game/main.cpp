@@ -808,7 +808,7 @@ static int runHeadless(GLFWwindow* window, const Options& o) {
             if (game.State == GAME_OVER) { ++resets; game.Reset(); }
         };
         if (o.playEvery > 0.0f) {
-            std::srand(20261118);
+            std::srand(getenv("SUIKA_SEED") ? unsigned(atoi(getenv("SUIKA_SEED"))) : 20261118u);
             game.nextFruit = FruitManager::getRandomFruit();
             if (hasPath) path.apply(0.0f, game.state.cam);
             for (float t = 0.0f; t < o.warmup; t += FIXED_TIMESTEP) {

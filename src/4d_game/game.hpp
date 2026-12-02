@@ -595,8 +595,11 @@ public:
     }
 
     void RenderGame() {
-        RenderScene(true);
-        RenderGameUI();
+        // Local clip-capture hook: SUIKA_CLIP_NOUI=1 renders the scene without HUD; SUIKA_CLIP_NOPREVIEW=1 also hides the drop preview.
+        static const bool noUi = getenv("SUIKA_CLIP_NOUI") != nullptr;
+        static const bool noPreview = getenv("SUIKA_CLIP_NOPREVIEW") != nullptr;
+        RenderScene(!noPreview);
+        if (!noUi) RenderGameUI();
     }
 
     // ---------------------------------------------------------------- menus

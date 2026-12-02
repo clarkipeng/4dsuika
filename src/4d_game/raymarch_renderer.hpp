@@ -223,6 +223,7 @@ private:
         glUniformMatrix4fv(loc(present_, "uCameraBasis"), 1, GL_FALSE, glm::value_ptr(basis));
         float size = std::max(28.0f, height * 0.045f);
         glm::vec4 gizmo(size * 1.9f, size * 1.9f, size, cam.offset / Camera4D::kOffsetMax);
+        if (getenv("SUIKA_CLIP_NOUI")) gizmo.x = gizmo.y = -1.0e5f;   // local clip-capture hook: no indicator
         glUniform4fv(loc(present_, "uGizmo"), 1, glm::value_ptr(gizmo));
         glUniform1f(loc(present_, "uDim"), dim);
         glDrawArrays(GL_TRIANGLES, 0, 3);
