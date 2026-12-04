@@ -97,3 +97,4 @@ Clean captures for a portfolio site (3:2 hover clips and a 16:9 long cut): `--no
 - `--bg-soft 0` turns the background softening off (no haze).
 - Round 4 and 5 hover clips (round 5 re-rendered the same run after burst and hint rings stopped drawing over the bowl's near wall): `site-c.path --play 0.8 --warmup 10 --fps 30 --size 2400x1600 --lane-snap --no-ui --bg-soft 0`, downscaled to 1200x800 with no crop.
 - Long cut: `site-long.path --play 1.3 --warmup 10 --fps 30 --size 2560x1440 --lane-snap --no-ui --bg-soft 0 --seconds 60`.
+- 4D cut (55 s, HUD on so the w track shows): `four-d.path --play 1.3 --warmup 25 --fps 30 --size 1920x1080 --lane-snap --bg-soft 0 --seconds 55`. One steady framing; the slice slides along w (`offset` -1.3 to 1.3), then turns xw, yw and zw, so fruit grow, shrink and change shape on screen. Captions are drawn afterwards with ffmpeg drawtext.
