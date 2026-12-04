@@ -887,7 +887,7 @@ public:
     // A narrow (portrait phone) window scales by width instead, so the HUD
     // keeps about 400 units across.
     float UiScale() const { return std::max(1.0f, std::min(Height / 720.0f, Width / 400.0f)); }
-    float DepthStripHeight() const { return std::clamp(Height * 0.125f, 54.0f, 104.0f * UiScale()); }
+    float DepthStripHeight() const { return std::clamp(Height * 0.1f, 44.0f, 84.0f * UiScale()); }
 
 
     // First contact along world gravity with the current sphere colliders.
@@ -1093,14 +1093,6 @@ public:
             if (now) t.Shape(UiShape::circle(d, 6.5f * u).ring(1.6f * u).fill(ui::kInk, 0.9f));
             t.Shape(UiShape::circle(d, (now ? 4.0f : 2.8f) * u).fill(FruitUiColor(i), now ? 1.0f : 0.6f));
         }
-        if (laneSnap) {
-            FaceScope fb(t, TextRenderer::Body);
-            const std::string tag = "w-lane snap  L";
-            float s = 0.46f * u, h = 26.0f * u, w = t.GetTextWidth(tag, s) + 24.0f * u;
-            ui::Rect g{r.x, r.y + r.h + 12.0f * u, w, h};
-            t.Shape(UiShape::rect(g.x, g.y, g.w, g.h, h * 0.5f).grad(ui::kGoldTop, ui::kGoldBottom));
-            t.RenderText(tag, g.x + 12.0f * u, g.y + (h - t.CapHeight(s)) * 0.5f, s, ui::kOnGold);
-        }
     }
 
     // A shaded fruit dot for the HUD: soft shadow, colour gradient, highlight.
@@ -1122,7 +1114,7 @@ public:
             ui::approach(hudHover[i], i == hover ? 1.0f : 0.0f, dt, 18.0f);
             hudPress[i] = std::max(0.0f, hudPress[i] - dt * 6.0f);
         }
-        const float br = 22.0f * u, y = m + TopCardHeight() + 16.0f * u + (laneSnap ? 38.0f * u : 0.0f);
+        const float br = 22.0f * u, y = m + TopCardHeight() + 16.0f * u;
         float x = Width - m;
         hudRect[HudPause] = {x - 2.0f * br, y, 2.0f * br, 2.0f * br};
         x -= 2.0f * br + 10.0f * u;
@@ -1202,11 +1194,12 @@ public:
         }
         {
             FaceScope f(t, TextRenderer::Body);
-            char buf[32];
-            if (std::abs(off) >= 0.005f) snprintf(buf, sizeof buf, "w %+.1f", off);
-            else snprintf(buf, sizeof buf, "slice turn");
-            float s = ui::fit(t, buf, 0.5f * u, r.w - 10.0f * u);
-            ui::textCentered(t, buf, c.x, r.y + r.h - 7.0f * u - t.CapHeight(s), s, ui::kCream, 0.8f);
+            if (std::abs(off) >= 0.005f) {
+                char buf[32];
+                snprintf(buf, sizeof buf, "w %+.1f", off);
+                float s = ui::fit(t, buf, 0.5f * u, r.w - 10.0f * u);
+                ui::textCentered(t, buf, c.x, r.y + r.h - 7.0f * u - t.CapHeight(s), s, ui::kCream, 0.8f);
+            }
         }
         const bool away = tilt > 1.0f || std::abs(off) > 0.01f;
         ui::approach(homeShown, away ? 1.0f : 0.0f, dt, 10.0f);
@@ -1338,19 +1331,7 @@ public:
 
         t.Shape(UiShape::rect(x, y, w, h, 20.0f * u).fill(ui::kGlaze2, 0.72f));
         t.Shape(UiShape::rect(x, y, w, h, 20.0f * u).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.35f));
-        const float top = y + 30.0f * u, rail = y + h - 16.0f * u;
-        {   // legend
-            FaceScope f(t, TextRenderer::Body);
-            float s = 0.5f * u;
-            // A narrow track (phone) keeps the short forms that fit.
-            const std::string r = "faded = off your slice";
-            const float room = w - 32.0f * u, rw = t.GetTextWidth(r, s) + 24.0f * u;
-            std::string l = "w track: where each fruit sits in the 4th dimension";
-            if (t.GetTextWidth(l, s) + rw > room) l = "w track";
-            t.RenderText(l, x + 16.0f * u, y + 9.0f * u, s, ui::kCream, 0.85f);
-            if (t.GetTextWidth(l, s) + rw <= room)
-                t.RenderText(r, x + w - 16.0f * u - t.GetTextWidth(r, s), y + 9.0f * u, s, ui::kCream, 0.6f);
-        }
+        const float top = y + 14.0f * u, rail = y + h - 16.0f * u;
         // Rail, coloured from coral (-w) through gold (the slice) to sky (+w).
         const int seg = 40;
         for (int i = 0; i < seg; ++i) {
