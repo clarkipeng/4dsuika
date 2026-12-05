@@ -69,7 +69,7 @@ Game game(SCREEN_WIDTH, SCREEN_HEIGHT);
 //   --playtest-render dir  also render every 10th frame (timed) and save a frame
 //                          to dir every 30 simulated seconds
 //   --size WxH             offscreen size in pixels (default 1920x1080)
-//   --state game|menu|pause|settings|controls|over   (menu = start screen)
+//   --state game|menu|pause|settings|howto|over   (menu = start screen)
 //   --focus N              focused menu row (for screenshots of the focus state)
 //   --turn xw:30,yw:0,zw:0,xy:0   4D turns in degrees, camera-local planes
 //   --orbit yaw,pitch      degrees
@@ -869,9 +869,9 @@ static int runHeadless(GLFWwindow* window, const Options& o) {
     game.renderer.useDeferred = !o.singlePass;
     game.renderer.viewMode = o.view == "eye" ? ViewMode::Eye : ViewMode::Slice;
     auto showMenuState = [&](const std::string& st) {
-        game.State = st == "menu" || st == "settings" || st == "controls" ? GAME_MENU
+        game.State = st == "menu" || st == "settings" || st == "howto" ? GAME_MENU
                    : st == "pause" ? GAME_PAUSED : st == "over" ? GAME_OVER : GAME_ACTIVE;
-        game.page = st == "settings" ? Game::Page::Settings : st == "controls" ? Game::Page::Controls : Game::Page::None;
+        game.page = st == "settings" ? Game::Page::Settings : st == "howto" ? Game::Page::HowTo : Game::Page::None;
         game.menuBuiltFor = -1;
         game.EnsureMenu();
         if (o.focus >= 0) game.menu.focus = o.focus;

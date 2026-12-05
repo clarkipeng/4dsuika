@@ -28,17 +28,17 @@ Gestures become the same mouse and wheel input (`src/4d_game/touch_input.hpp`), 
 
 - Lifting drops, not touching: the player sees the aim before committing, as with a mouse hover.
 - Pinch and twist start only past a threshold (12% spread, 10 degrees), so a plain two-finger orbit does not also zoom or turn.
-- On a touch screen the HUD chips, the Controls page and the tutorial name gestures instead of keys, key hints are hidden, and a portrait Controls page shows one column of touch gestures. Any mouse wheel switches back to the mouse hints.
+- On a touch screen the HUD tooltips, the How to play page and the tutorial name gestures instead of keys, key hints are hidden, and a portrait How to play page shows one column of touch gestures. Any mouse wheel switches back to the mouse hints.
 
 ## Views
 
-**M** (or Settings > View) switches between Slice (default) and 4D eye. A pill under the next-drop panel (top right) names the current view and the key, clicking it switches, and the choice is saved for the next run.
+**M** (or Settings > View) switches between Slice (default) and 4D eye. The view icon button (top right; its tooltip names the view and the key) switches on click, and the choice is saved for the next run.
 
 ## Why
 
 - **Left and right keep their meaning in every mode.** Aim, drop and orbit are what players already do, and orbiting is the same drag in 3D and 4D (it stays inside the slice and never rebakes it).
 - **Turning into 4D is a different drag, not a different mode.** Middle-drag, or Shift+right-drag on mice without a middle button, is the arcball: the horizontal drag is xw and the vertical drag yw, the two planes that matter most (docs/4D.md, rotation sheets). It acts at once while dragging, so the slice follows the hand. Orbit glides out after release; the 4D turn does not, because a gliding slice moves the aim under the cursor.
-- **The wheel does the thing each view needs most.** In Slice the slice is the view, so the wheel scrubs it through w, like 4D Miner. In 4D eye the player already sees all of w, so turning the slice is less useful than choosing *where in w the fruit lands*; the wheel sets the drop's w (the preview and drop move together, and the strip tick follows). Zoom, the old wheel job, moves to Shift+wheel so the wheel can be the 4D control.
+- **The wheel does the thing each view needs most.** In Slice the slice is the view, so the wheel scrubs it through w, like 4D Miner. In 4D eye the player already sees all of w, so turning the slice is less useful than choosing *where in w the fruit lands*; the wheel sets the drop's w (the preview and drop move together, and the rail tick follows). Zoom, the old wheel job, moves to Shift+wheel so the wheel can be the 4D control.
 - **No jumps when switching views (M).** Nothing is stored per mode. The slice, orbit and zoom carry over; the drop's w eases back to the slice when leaving 4D eye and out to its value when entering it; wheel turns are eased, never applied in one frame.
 - **Before 4D is unlocked** (the 3D start of the onboarding) the wheel only zooms and the 4D drags do nothing, so the first minute stays plain 3D. The tutorial's step 3 names the wheel, middle-drag and A/D.
 - Any 4D input takes over from the H/Space home animation, like the keys do.
