@@ -13,7 +13,7 @@ One visual system for every 2D screen (menus, HUD, overlays): *sunset facets*, t
 
 ## Screens
 
-- **Title:** the title, its 4D badge and ribbon, and the buttons sit on a plum panel left of the bowl: Play (gold), How to play and Settings side by side, and a quiet Quit. Three key chips inside the panel's footer name the inputs that matter.
+- **Title:** the title, its 4D badge and ribbon, and the buttons sit on a plum panel left of the bowl: Play (gold), then How to play, Settings and Quit as full-width rows. Every key is listed in How to play.
 - **Pause:** score and best, Resume (gold), Restart, How to play, Settings, Menu.
 - **Game over:** "Bowl overflowed!", the score counting up, a new-best badge or the best to beat, the biggest fruit, merges and best combo, then Play again (gold, also **R**), Menu and Settings. The best score is saved in `~/.4dsuika-best` (native builds).
 - **Settings:** grouped under Picture, 4D and Sound; values change with ←/→ or a click on the arrows.

@@ -1596,9 +1596,6 @@ public:
         if (howToFromGame && page == Page::None) { howToFromGame = false; State = GAME_ACTIVE; }
     }
 
-    // The three inputs that matter, as key chips inside the title panel (the rest is in How to play).
-    static Hints StarterChips() { return {{"Click", "drop"}, {"Right drag", "orbit"}, {"Wheel", "turn into 4D"}}; }
-
     void BuildTitleMenu() {
         MenuStyle st;
         st.title = "Suika";
@@ -1606,12 +1603,12 @@ public:
         st.subtitle = "Merge fruit in four dimensions";
         st.hero = true;
         st.width = 360.0f;
-        st.keys = KeyHints(StarterChips());
+        st.keys.clear();
         if (high_score > 0) st.note = [this] { return "Best  " + ui::thousands(high_score); };
         std::vector<MenuItem> items = {
             MenuItem::button("Play", [this] { Reset(); if (!tutorialSeen) StartTutorial(0); }).withIcon(ui::Icon::Play).asPrimary(),
             MenuItem::button("How to play", [this] { Open(Page::HowTo); }).withIcon(ui::Icon::Book),
-            MenuItem::button("Settings", [this] { Open(Page::Settings); }).withIcon(ui::Icon::Gear).sameRow(),
+            MenuItem::button("Settings", [this] { Open(Page::Settings); }).withIcon(ui::Icon::Gear),
         };
 #ifndef __EMSCRIPTEN__
         items.push_back(MenuItem::button("Quit", [this] { if (window) glfwSetWindowShouldClose(window, GLFW_TRUE); }).withIcon(ui::Icon::Quit));
