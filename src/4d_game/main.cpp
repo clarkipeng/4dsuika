@@ -103,6 +103,7 @@ Game game(SCREEN_WIDTH, SCREEN_HEIGHT);
 //   --capture-ranges a-b,c-d  with --record: write frames only inside these recording-time ranges (consecutive numbering)
 //   --no-fx                no merge bursts, combo or danger (Settings > Effects)
 //   --no-glow              no same-kind glow (Settings > Merge glow)
+//   --slice-rings          depth bands and hint dots on (off by default; Settings > Slice rings)
 //   --lane-snap            drops snap to whole w lanes (L in game)
 //   --cursor x,y           mouse position in pixels (for the drop preview)
 //   --mouse-script file    with --record: a scripted mouse (docs/controls.md), with a
@@ -150,6 +151,7 @@ struct Options {
     bool perf = false;
     bool laneSnap = false;
     bool noGlow = false;
+    bool sliceRings = false;
     float bgSoft = -1.0f;
     float targetY = Camera4D::kDefaultTargetY;
     bool noUi = false, logEvents = false, noCapture = false;
@@ -219,6 +221,7 @@ static Options parseOptions(int argc, char* argv[]) {
         else if (a == "--adaptive") o.adaptive = true;
         else if (a == "--perf") o.perf = true;
         else if (a == "--lane-snap") o.laneSnap = true;
+        else if (a == "--slice-rings") o.sliceRings = true;
         else if (a == "--no-glow") o.noGlow = true;
         else if (a == "--target-y") o.targetY = float(std::atof(next().c_str()));
         else if (a == "--bg-soft") o.bgSoft = float(std::atof(next().c_str()));
@@ -855,6 +858,7 @@ static int runHeadless(GLFWwindow* window, const Options& o) {
     game.showPerf = o.perf;
     game.laneSnap = o.laneSnap;
     game.renderer.sameKindGlow = !o.noGlow;
+    game.renderer.sliceRings = o.sliceRings;
     if (o.bgSoft >= 0.0f) game.renderer.bgSoft = std::min(o.bgSoft, 1.0f);
     game.effectsOn = !o.noFx;
     game.hideUI = o.noUi;

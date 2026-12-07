@@ -53,6 +53,7 @@ uniform vec4  uHintData[MAX_HINTS];  // radius, type, signed offset from the sli
 uniform int   uBurstCount;           // merge bursts
 uniform vec4  uBurstCenters[MAX_BURSTS]; // world centre of the merge
 uniform vec4  uBurstData[MAX_BURSTS]; // fruit radius, type, progress 0..1, power
+uniform float uRings;               // 0 hides the depth bands and hint dots (Settings > Slice rings)
 uniform float uCues;                // 0 hides depth rings, hints and glow (tutorial, 3D phase)
 uniform float uDanger;               // 0..1, the pile is near the rim
 uniform float uBgSoft;               // 0..1, how much the background is softened (present pass blurs it)
@@ -556,7 +557,7 @@ vec3 drawHints(vec3 col, vec4 ro, vec4 rd, float sceneDist, bool bowl) {
         float gap = abs(d.z) - r;
         float fade = max(1.0 - gap / HINT_RANGE, 0.0);
         float strength = max(HINT_GAIN * fade, HINT_GLOW_GAIN * 0.9 * d.w);
-        float k = strength * occluded * uCues;
+        float k = strength * occluded * uCues * uRings;
         vec3 tint = depthColor(d.z);
         col = mix(col, tint * 0.35, clamp(k * halo * 0.6, 0.0, 0.6));        // dark halo: reads on light fruit
         col = mix(col, mix(tint, vec3(1.0), 0.25), clamp(k * (ring + fill) * 1.2, 0.0, 0.95));
@@ -800,7 +801,8 @@ vec3 compose(vec2 px, vec4 ro, vec4 rd, Hit h, vec2 light) {
         cos2 *= cos2;
         float ring = 1.0 - smoothstep(6.0 * edge * 0.75, 6.0 * edge, cos2);
         float inner = smoothstep(6.0 * edge, 10.0 * edge, cos2) * (1.0 - smoothstep(10.0 * edge, 14.0 * edge, cos2));
-        col = mix(col * (1.0 - 0.3 * inner * uCues), depthColor(offset, 0.7) * 1.15, 0.95 * ring * uCues);
+        float rings = uCues * uRings;
+        col = mix(col * (1.0 - 0.3 * inner * rings), depthColor(offset, 0.7) * 1.15, 0.95 * ring * rings);
 #endif
     } else if (h.kind > 0.0) {
         vec4 p = ro + rd * h.t;

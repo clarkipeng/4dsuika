@@ -72,6 +72,7 @@ public:
     bool showGizmo = true;                    // false: no corner axis gizmo (--no-ui captures)
     float bgSoft = 0.8;                       // 0..1, softened background (sky and world away from the bowl)
     bool cues4D = true;                       // false: no depth rings, hints, glow or slice indicator (the 3D start of the tutorial)
+    bool sliceRings = false;                  // Settings > Slice rings, --slice-rings: depth bands round cut fruit and hint dots for fruit just off the slice
     bool sameKindGlow = true;                 // Settings > Merge glow, --no-glow
     static constexpr float kGlowRange = 1.0f; // 4D gap between same-kind fruit where the glow starts
 
@@ -608,6 +609,7 @@ private:
         glUniform1f(loc(prog, "uDanger"), danger_);
         glUniform1f(loc(prog, "uBgSoft"), bgSoft);
         glUniform1f(loc(prog, "uCues"), cues4D ? 1.0f : 0.0f);
+        glUniform1f(loc(prog, "uRings"), sliceRings ? 1.0f : 0.0f);
     }
 
     void uploadFruit(GLuint prog, const glm::vec4& camPos, const glm::vec4& normal) {
