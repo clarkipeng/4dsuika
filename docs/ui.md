@@ -7,18 +7,27 @@ One visual system for every 2D screen (menus, HUD, overlays): *sunset facets*, t
 - **Type.** Chakra Petch (SIL OFL, `resources/fonts/ChakraPetch-OFL.txt`), whose cut-corner letters echo the chamfered panels without the old pixel font's strain: SemiBold for body text (`TextRenderer::Body`, baked at 64 px), Bold for titles, numbers and buttons (`TextRenderer::Display`, 128 px). Glyphs live in one mipmapped atlas per face, so text stays crisp from 720p to 4K. Text `scale` is relative to a nominal 24 px font.
 - **Shapes.** `TextRenderer::Shape(UiShape)` draws antialiased signed-distance shapes (`resources/shaders/ui_shape.*`): rects and rings with their top-left and bottom-right corners chamfered (circles stay round), capsules, arc rings, rounded triangles, each with a vertical gradient and an optional large feather for soft shadows.
 - **Palette** (`src/4d_game/ui_kit.hpp`, namespace `ui`): dusk plum panels (`kGlaze` → `kGlaze2`, drawn at `kPanelAlpha` 0.88 so the sunset shows through) with a gold edge (`kEdge`), sun-gold headings (`kTerracotta`), cream body text (`kInk`) and warm muted secondary text (`kClayDeep`), separators and tracks in `kClay`, button feet in `kFoot`, a gold bar for the primary action (`kGoldTop` → `kGoldBottom` with a `kGoldFoot` lip) with dark text on it (`kOnGold`), cream text with a soft shadow over the scene (`textOnScene`). The w axis keeps its two ends: `kWNeg` coral and `kWPos` sky.
-- **Surfaces.** `glazePanel` (translucent plum panel, gold edge, soft shadow), `facetRibbon` (the strip of sunset triangles under every title), `pill` buttons in four tones (Primary gold, Secondary plum with a gold edge that brightens on hover, Ghost, Dark), each with a lit facet across its upper half, `keycap` (cream key, dark letters), `keyChip` (a key and what it does, on a plum chip over the scene), `iconButton`. All text pairs pass WCAG AA over the brightest sky (cream 10:1, gold 7:1, muted 6:1, dark on gold 7:1).
+- **Surfaces.** `glazePanel` (translucent plum panel, gold edge, soft shadow), `facetRibbon` (the strip of sunset triangles under every title), `pill` buttons in four tones (Primary gold, Secondary plum with a gold edge that brightens on hover, Ghost, Dark), each with a lit facet across its upper half, `keycap` (cream key, dark letters), `iconButton`. All text pairs pass WCAG AA over the brightest sky (cream 10:1, gold 7:1, muted 6:1, dark on gold 7:1).
 - **Icons.** `ui::icon` draws 16 line icons from shapes (play, pause, restart, gear, home, help, book, quit, eye, slice, keys, back, camera, sound, close, star). Buttons lead with an icon.
 - **Motion.** Every state change moves: menu cards rise with a slight overshoot (`easeOutBack`), rows ease in one after another, the focus ring slides between rows and breathes, hover lifts a button and a press sinks it, the backdrop dim eases in, the game-over score counts up and a new best pops. Helpers: `easeOutCubic`, `easeOutBack`, `approach` (frame-rate independent). The menu owns its clock in `Menu::draw(…, dt)`, so animations also run in headless captures.
 
 ## Screens
 
-- **Title:** the title, its 4D badge and ribbon, and the buttons sit on a plum panel left of the bowl, Play first and gold; key chips along the bottom name the three inputs that matter and where the rest are (`?`).
-- **Pause:** score and best, Resume (gold), Restart, Controls, Settings, Menu.
+- **Title:** the title, its 4D badge and ribbon, and the buttons sit on a plum panel left of the bowl: Play (gold), then How to play, Settings and Quit as full-width rows. Every key is listed in How to play.
+- **Pause:** score and best, Resume (gold), Restart, How to play, Settings, Menu.
 - **Game over:** "Bowl overflowed!", the score counting up, a new-best badge or the best to beat, the biggest fruit, merges and best combo, then Play again (gold, also **R**), Menu and Settings. The best score is saved in `~/.4dsuika-best` (native builds).
 - **Settings:** grouped under Picture, 4D and Sound; values change with ←/→ or a click on the arrows.
-- **In-game HUD:** a plum score card top left (the score counts up and pops, the best beside it), with a gold combo badge that pops in and fades below it; a next-drop card top right (a shaded fruit ball sized on the ladder, its name, the ladder dots with the next one ringed); under it a view pill (icon, name, M) and ? and pause icon buttons with tooltips. Clicking a HUD button never drops a fruit. Bottom: the w track panel, the slice dial with a Home button while off home, starter key chips for the first 10 s, and the tutorial coach panel. Near the top a red vignette and a pulsing "Bowl almost full!" pill warn before overflow. **F3** shows debug info (perf, view, tilt, offset and the axis gizmo); nothing debug shows otherwise.
-- **Controls:** keycaps in two columns grouped by Play, Turn into 4D, View and extras. **?** opens it from any menu.
+- **In-game HUD:** information sits where the eyes are (on the bowl and the drop line), not in the corners.
+  - Top left, one compact score card: the score (counts up and pops), a star and the best, and a thin gold bar from the score to the best. The combo is a gold `×N` pill on the score row, always in the same place, so nothing shifts.
+  - Beside the drop line, a tag names the held fruit and its place (`3 of 11`). There is no "next" card: the fruit in hand is the one that drops.
+  - Right edge: the merge ladder, a vertical panel of eleven dots whose size grows with the fruit, chevrons pointing up (merge this way), the held fruit ringed.
+  - Top right: three round icon buttons (view, how to play, pause); names and keys are in their tooltips. Clicking a HUD button never drops a fruit.
+  - Bottom: the w rail, about the bowl's width and centred under it (see `docs/4D.md`); bottom-left a corner group of the slice dial and, while off home, a Home pill with its H key; the tutorial coach panel above the rail.
+  - Fruit just off the slice wear a `+0.3` / `-0.3` tag (its distance in w) on the dotted ring, for the three nearest.
+  - Danger: a pulsing red dashed glow on the bowl's rim with an "Almost full" label on the rim, instead of a banner at the top of the screen.
+  - **F3** shows debug info (perf, view, tilt, offset and the axis gizmo); nothing debug shows otherwise.
+  - Text is at least about 14 px at 1080p.
+- **How to play:** keycaps in two columns grouped by Play, Turn into 4D, View and extras, then "What you see" (the cue samples). From the title it also has "Start the tutorial". **?** opens it from any screen.
 
 ## Sound and pointer
 

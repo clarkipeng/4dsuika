@@ -327,40 +327,4 @@ inline void iconButton(TextRenderer& t, glm::vec2 c, float r, Icon ic, float u, 
     t.Shape(UiShape::circle(b, r).ring(std::max(1.0f, 1.2f * u)).fill(kEdge, (active ? 0.0f : 0.35f + 0.4f * hover) * alpha));
     icon(t, ic, b, r * 1.15f, active ? kOnGold : kInk, alpha);
 }
-
-// A key hint chip on the scene: [key] label. Returns its width (draw=false to measure).
-inline float keyChip(TextRenderer& t, const std::string& key, const std::string& label, float x, float y, float h, float alpha,
-                     bool draw = true) {
-    FaceScope f(t, TextRenderer::Body);
-    float s = h * 0.42f / std::max(t.CapHeight(1.0f), 1.0f);
-    float kh = h * 0.68f;
-    float kw = keycapWidth(t, key, kh);
-    float lw = t.GetTextWidth(label, s);
-    float w = h * 0.16f + kw + h * 0.24f + lw + h * 0.36f;
-    if (!draw) return w;
-    t.Shape(UiShape::rect(x, y, w, h, h * 0.4f).fill(kGlaze2, 0.78f * alpha));
-    keycap(t, key, x + h * 0.16f, y + (h - kh) * 0.5f - h * 0.03f, kh, alpha, kCream, kOnGold);
-    t.RenderText(label, x + h * 0.16f + kw + h * 0.24f, y + (h - t.CapHeight(s)) * 0.5f, s, kCream, alpha);
-    return w;
-}
-
-// A row of key chips centred on cx, wrapped to rows no wider than maxW
-// (narrow phone screens); extra rows stack upwards, so y is the last row.
-// Returns the number of rows.
-inline int keyChipRow(TextRenderer& t, const std::vector<std::pair<std::string, std::string>>& chips, float cx, float y, float h,
-                      float alpha, float maxW = 1e9f) {
-    const float gap = h * 0.25f;
-    std::vector<std::pair<size_t, float>> rows; // first chip of each row, row width
-    for (size_t i = 0; i < chips.size(); ++i) {
-        float w = keyChip(t, chips[i].first, chips[i].second, 0, 0, h, alpha, false);
-        if (rows.empty() || rows.back().second + gap + w > maxW) rows.push_back({i, w});
-        else rows.back().second += gap + w;
-    }
-    for (size_t r = 0; r < rows.size(); ++r) {
-        size_t end = r + 1 < rows.size() ? rows[r + 1].first : chips.size();
-        float x = cx - rows[r].second * 0.5f, ry = y - float(rows.size() - 1 - r) * (h + gap);
-        for (size_t i = rows[r].first; i < end; ++i) x += keyChip(t, chips[i].first, chips[i].second, x, ry, h, alpha) + gap;
-    }
-    return int(rows.size());
-}
 }  // namespace ui

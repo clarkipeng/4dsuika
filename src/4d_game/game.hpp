@@ -103,8 +103,8 @@ public:
     int statMerges = 0, statBestCombo = 0, statBiggest = -1;
     ViewState state;
     Menu menu;
-    enum class Page { None, Settings, Controls };
-    Page page = Page::None;           // settings or controls opened over the current screen
+    enum class Page { None, Settings, HowTo };
+    Page page = Page::None;           // settings or how to play opened over the current screen
     int menuBuiltFor = -1;
     GLFWwindow* window = nullptr;
     bool mouseWasDown = false;
@@ -395,8 +395,8 @@ public:
             else if (State == GAME_PAUSED) State = GAME_ACTIVE;
         }
         if (State == GAME_OVER && page == Page::None && keyPressedOnce(GLFW_KEY_R)) { UiSound(1); Reset(); }
-        if (State != GAME_ACTIVE && page != Page::Controls && keyPressedOnce(GLFW_KEY_SLASH)) { UiSound(1); Open(Page::Controls); }
-        else if (State == GAME_ACTIVE && !photo && keyPressedOnce(GLFW_KEY_SLASH)) { UiSound(1); OpenControlsFromGame(); }
+        if (State != GAME_ACTIVE && page != Page::HowTo && keyPressedOnce(GLFW_KEY_SLASH)) { UiSound(1); Open(Page::HowTo); }
+        else if (State == GAME_ACTIVE && !photo && keyPressedOnce(GLFW_KEY_SLASH)) { UiSound(1); OpenHowToFromGame(); }
         if (State != GAME_ACTIVE) UpdateMenuInput(dt);
     }
 
@@ -887,7 +887,7 @@ public:
     // A narrow (portrait phone) window scales by width instead, so the HUD
     // keeps about 400 units across.
     float UiScale() const { return std::max(1.0f, std::min(Height / 720.0f, Width / 400.0f)); }
-    float DepthStripHeight() const { return std::clamp(Height * 0.1f, 44.0f, 84.0f * UiScale()); }
+    float DepthStripHeight() const { return std::clamp(Height * 0.105f, 44.0f, 90.0f * UiScale()); }
 
 
     // First contact along world gravity with the current sphere colliders.
@@ -920,22 +920,24 @@ public:
         return true;
     }
 
+    // A world point to window pixels; false when it is behind the camera.
+    bool ProjectPx(const glm::vec4& p, glm::vec2& screen) const {
+        glm::vec2 ndc;
+        if (!state.cam.project(p, float(Width) / std::max(Height, 1u), ndc)) return false;
+        screen = (ndc * glm::vec2(0.5f, -0.5f) + 0.5f) * glm::vec2(Width, Height);
+        return true;
+    }
+
     void RenderDropGuide(const Hit4& hit) {
         if (!hit.hit || renderer.viewMode == ViewMode::Eye) return;
         const glm::vec4 spawn = DropCenter(hit);
         const float radius = FruitManager::getFruitProperties(nextFruit).radius;
         glm::vec4 land;
         if (!LandingPoint(spawn, radius, land)) return;
-        auto project = [&](glm::vec4 p, glm::vec2& screen) {
-            glm::vec2 ndc;
-            if (!state.cam.project(p, float(Width) / std::max(Height, 1u), ndc)) return false;
-            screen = (ndc * glm::vec2(0.5f, -0.5f) + 0.5f) * glm::vec2(Width, Height);
-            return true;
-        };
         glm::vec2 a, b, spawnEdge, landEdge;
         const glm::vec4 side = state.cam.basis()[0] * radius;
-        if (!project(spawn, a) || !project(land, b) ||
-            !project(spawn + side, spawnEdge) || !project(land + side, landEdge)) return;
+        if (!ProjectPx(spawn, a) || !ProjectPx(land, b) ||
+            !ProjectPx(spawn + side, spawnEdge) || !ProjectPx(land + side, landEdge)) return;
         float r = glm::clamp(glm::length(landEdge - b), 3.0f, Height * 0.3f);
         glm::vec2 heading = b - a;
         float len = glm::length(heading);
@@ -968,9 +970,10 @@ public:
 
 
     // ------------------------------------------------------------------ HUD
-    // Glazed-ceramic HUD (docs/ui.md): score and next-drop cards at the top,
-    // icon buttons under the next card, the slice dial and w track along the
-    // bottom. Debug read-outs and the axis gizmo only with F3.
+    // HUD (docs/ui.md): the score card top left, three icon buttons top right
+    // with the merge ladder below them, the held fruit's tag beside the drop line,
+    // the w rail under the bowl and the slice dial in the bottom-left corner.
+    // Debug read-outs and the axis gizmo only with F3.
     enum HudId { HudNone = -1, HudView = 0, HudHelp, HudPause, HudHome, HudSkip, kHudButtons };
     ui::Rect hudRect[kHudButtons];
     bool hudVisible[kHudButtons] = {};
@@ -978,7 +981,7 @@ public:
     float scoreShown = 0.0f, scorePop = 0.0f, comboShown = 0.0f, homeShown = 0.0f;
     float playClock = 0.0f;           // seconds of play since Reset (starter chips fade out)
     float hudLastTime = -1.0f;
-    bool controlsFromGame = false;    // ? in play opened Controls; Back returns to the game
+    bool howToFromGame = false;    // ? in play opened How to play; Back returns to the game
 
     int HudButtonAt(glm::vec2 p) const {
         for (int i = 0; i < kHudButtons; ++i)
@@ -994,22 +997,21 @@ public:
         UiSound(1);
         switch (b) {
             case HudView: CycleViewMode(+1); break;
-            case HudHelp: OpenControlsFromGame(); break;
+            case HudHelp: OpenHowToFromGame(); break;
             case HudPause: State = GAME_PAUSED; break;
             case HudHome: homing = true; break;
             case HudSkip: EndTutorial(); break;
         }
         return true;
     }
-    void OpenControlsFromGame() {
-        controlsFromGame = true;
+    void OpenHowToFromGame() {
+        howToFromGame = true;
         State = GAME_PAUSED;
         page = Page::None;
-        Open(Page::Controls);
+        Open(Page::HowTo);
     }
 
     float HudMargin() const { return 18.0f * UiScale(); }
-    float TopCardHeight() const { return 100.0f * UiScale(); }
 
     void RenderGameUI(const Hit4& aim)
     {
@@ -1019,13 +1021,14 @@ public:
         hudLastTime = time;
         playClock += dt;
         RenderDropGuide(aim);
-        RenderEffectsUI(dt);
+        RenderEffectsUI();
+        RenderRingTags();
+        RenderHeldTag(aim);
         RenderScoreCard(dt);
-        RenderNextCard();
         RenderHudButtons(dt);
+        RenderLadder();
         RenderDepthStrip(aim);
         RenderSliceDial(dt);
-        RenderStarterChips();
         hudVisible[HudSkip] = false;   // RenderTutorial shows it while the coach is up
         RenderTutorial();
         if (!caption.empty()) {
@@ -1037,6 +1040,8 @@ public:
         if (showPerf) RenderDebugInfo();
     }
 
+    // Score, the star and best, a thin bar from the score to the best, and the
+    // combo as a gold pill on the score row (always at the same place).
     void RenderScoreCard(float dt) {
         TextRenderer& t = *t_rend;
         const float u = UiScale(), m = HudMargin();
@@ -1045,53 +1050,126 @@ public:
         scoreShown += (float(pts) - scoreShown) * std::min(1.0f, dt * 10.0f);
         if (std::abs(float(pts) - scoreShown) < 0.5f) scoreShown = float(pts);
         scorePop = std::max(0.0f, scorePop - dt * 3.5f);
-        ui::Rect r{m, m, 220.0f * u, TopCardHeight()};
+        ui::Rect r{m, m, 236.0f * u, 96.0f * u};
         ui::glazePanel(t, r, u, 1.0f, 22.0f * u);
         FaceScope f(t, TextRenderer::Display);
-        const float ls = 0.5f * u;
-        t.RenderText("SCORE", r.x + 20.0f * u, r.y + 16.0f * u, ls, ui::kTerracotta);
+        t.RenderText("SCORE", r.x + 20.0f * u, r.y + 14.0f * u, 0.5f * u, ui::kTerracotta);
         const int best = std::max(high_score, pts);
+        const bool record = pts > 0 && pts >= high_score && high_score > 0;
         if (best > 0) {
-            FaceScope fb(t, TextRenderer::Body);
-            std::string b = "best " + ui::thousands(best);
-            float bs = 0.48f * u;
-            t.RenderText(b, r.x + r.w - 20.0f * u - t.GetTextWidth(b, bs), r.y + 16.0f * u, bs,
-                         pts > 0 && pts >= high_score && high_score > 0 ? ui::kGold : ui::kClayDeep);
+            const std::string b = ui::thousands(best);
+            const float bs = 0.55f * u, bw = t.GetTextWidth(b, bs);
+            const glm::vec3 col = record ? ui::kGold : ui::kClayDeep;
+            const float x = r.x + r.w - 20.0f * u - bw;
+            ui::icon(t, ui::Icon::Star, {x - 12.0f * u, r.y + 14.0f * u + t.CapHeight(bs) * 0.5f}, 15.0f * u, col);
+            t.RenderText(b, x, r.y + 14.0f * u, bs, col);
         }
         std::string s = ui::thousands((long long)std::lround(scoreShown));
         float vs = ui::fit(t, s, 1.75f * u, r.w - 40.0f * u) * (1.0f + 0.12f * ui::easeOutCubic(scorePop));
         float cap = t.CapHeight(vs);
-        t.RenderText(s, r.x + 20.0f * u, r.y + r.h - 18.0f * u - cap, vs, glm::mix(ui::kInk, ui::kGold, scorePop * 0.8f));
+        const float barY = r.y + r.h - 14.0f * u;
+        t.RenderText(s, r.x + 20.0f * u, barY - 12.0f * u - cap, vs, glm::mix(ui::kInk, ui::kGold, scorePop * 0.8f));
+        if (best > 0) {
+            const float x0 = r.x + 20.0f * u, x1 = r.x + r.w - 20.0f * u;
+            t.Shape(UiShape::capsule({x0, barY}, {x1, barY}, 2.0f * u).fill(ui::kClay, 0.45f));
+            const float k = ui::clamp01(scoreShown / float(best));
+            if (k > 0.01f) t.Shape(UiShape::capsule({x0, barY}, {x0 + (x1 - x0) * k, barY}, 2.0f * u).fill(ui::kGold));
+        }
+        const bool showCombo = combo >= 2 && comboTimer > 0.0f;
+        ui::approach(comboShown, showCombo ? std::min(1.0f, comboTimer / 0.4f) : 0.0f, dt, 12.0f);
+        if (showCombo) lastCombo = combo;
+        if (comboShown > 0.02f && lastCombo >= 2) {
+            std::string text = "\xC3\x97" + std::to_string(lastCombo);
+            float pop = 1.0f + 0.25f * ui::easeOutBack(comboPop);
+            float cs = (0.8f + 0.05f * std::min(lastCombo, 6)) * u * pop;
+            float h = t.CapHeight(cs) + 20.0f * u * pop, w = t.GetTextWidth(text, cs) + 28.0f * u * pop;
+            ui::Rect c{r.x + r.w + 12.0f * u, r.y + r.h - 26.0f * u - h * 0.5f, w, h};
+            float a = comboShown;
+            t.Shape(UiShape::rect(c.x, c.y + 3.0f * u, c.w, c.h, c.h * 0.5f).fill(ui::kGoldFoot, a));
+            t.Shape(UiShape::rect(c.x, c.y, c.w, c.h, c.h * 0.5f).grad(ui::kGoldTop, ui::kGoldBottom, a));
+            t.RenderText(text, c.x + 14.0f * u * pop, c.y + (c.h - t.CapHeight(cs)) * 0.5f, cs, ui::kOnGold, a);
+        }
     }
+    int lastCombo = 0;                // the combo the fading pill shows
 
-    void RenderNextCard() {
+    // The held fruit's name and place on the ladder, beside the drop line where the eyes are.
+    void RenderHeldTag(const Hit4& hit) {
+        if (!hit.hit) return;
         TextRenderer& t = *t_rend;
         const float u = UiScale(), m = HudMargin();
-        ui::Rect r{Width - m - 250.0f * u, m, 250.0f * u, TopCardHeight()};
-        ui::glazePanel(t, r, u, 1.0f, 22.0f * u);
-        FaceScope f(t, TextRenderer::Display);
-        t.RenderText("NEXT", r.x + 20.0f * u, r.y + 16.0f * u, 0.5f * u, ui::kTerracotta);
-        // The fruit at its size on the ladder (cherry small, watermelon big), its name, and the ladder.
-        const float rMin = FruitManager::getFruitProperties(CHERRY).radius;
-        const float rMax = FruitManager::getFruitProperties(WATERMELON).radius;
-        float k = (FruitManager::getFruitProperties(nextFruit).radius - rMin) / std::max(rMax - rMin, 1e-3f);
-        const float slot = 30.0f * u;
-        float fr = glm::mix(9.0f * u, slot, std::sqrt(k));
-        glm::vec2 c(r.x + 20.0f * u + slot, r.y + r.h * 0.55f);
-        DrawFruitBall(c, fr, int(nextFruit), 1.0f);
+        const glm::vec4 spawn = DropCenter(hit);
+        glm::vec2 c, edge;
+        if (!ProjectPx(spawn, c) || !ProjectPx(spawn + state.cam.basis()[0] * FruitManager::getFruitProperties(nextFruit).radius, edge)) return;
         std::string name = kFruitNames[int(nextFruit)];
         if (!name.empty()) name[0] = char(std::toupper((unsigned char)name[0]));
-        float tx = c.x + slot + 14.0f * u;
-        float ns = ui::fit(t, name, 0.85f * u, r.x + r.w - tx - 16.0f * u);
-        t.RenderText(name, tx, c.y - t.CapHeight(ns) * 0.5f - 8.0f * u, ns, ui::kInk);
-        // Ladder: every fruit as a dot, the next one marked.
-        const float ly = c.y + 18.0f * u, lx0 = tx + 2.0f * u, lx1 = r.x + r.w - 20.0f * u;
-        const float step = (lx1 - lx0) / float(WATERMELON);
-        for (int i = 0; i <= int(WATERMELON); ++i) {
-            glm::vec2 d(lx0 + step * float(i), ly);
-            bool now = i == int(nextFruit);
-            if (now) t.Shape(UiShape::circle(d, 6.5f * u).ring(1.6f * u).fill(ui::kInk, 0.9f));
-            t.Shape(UiShape::circle(d, (now ? 4.0f : 2.8f) * u).fill(FruitUiColor(i), now ? 1.0f : 0.6f));
+        const std::string place = std::to_string(int(nextFruit) + 1) + " of " + std::to_string(int(WATERMELON) + 1);
+        float nameW, placeW;
+        const float ns = 0.78f * u, ps = 0.5f * u;
+        { FaceScope f(t, TextRenderer::Display); nameW = t.GetTextWidth(name, ns); }
+        { FaceScope f(t, TextRenderer::Body); placeW = t.GetTextWidth(place, ps); }
+        const float w = std::max(nameW, placeW) + 32.0f * u, h = 62.0f * u;
+        ui::Rect r{std::clamp(c.x + glm::length(edge - c) + 18.0f * u, m, Width - m - 70.0f * u - w), std::max(c.y - h * 0.5f, m), w, h};
+        ui::glazePanel(t, r, u, 1.0f, 14.0f * u);
+        { FaceScope f(t, TextRenderer::Display); t.RenderText(name, r.x + 16.0f * u, r.y + 11.0f * u, ns, ui::kInk); }
+        { FaceScope f(t, TextRenderer::Body); t.RenderText(place, r.x + 16.0f * u, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
+    }
+
+    // The merge ladder at the right edge: every fruit as a dot sized by its tier,
+    // the biggest on top, the held one ringed.
+    void RenderLadder() {
+        TextRenderer& t = *t_rend;
+        const float u = UiScale(), m = HudMargin();
+        const int n = int(WATERMELON) + 1;
+        const float rMin = FruitManager::getFruitProperties(CHERRY).radius;
+        const float rMax = FruitManager::getFruitProperties(WATERMELON).radius;
+        const float step = 33.0f * u, pad = 22.0f * u;
+        const float h = step * float(n - 1) + 2.0f * pad, w = 50.0f * u;
+        ui::Rect r{Width - m - w, std::max((Height - h) * 0.5f, m + 44.0f * u + 18.0f * u), w, h};
+        ui::glazePanel(t, r, u, 1.0f, 16.0f * u);
+        const float cx = r.x + w * 0.5f;
+        auto at = [&](int i) { return glm::vec2(cx, r.y + pad + step * float(n - 1 - i)); };
+        auto radius = [&](int i) {
+            float k = (FruitManager::getFruitProperties(Fruit(i)).radius - rMin) / std::max(rMax - rMin, 1e-3f);
+            return glm::mix(5.0f * u, 13.0f * u, std::sqrt(k));
+        };
+        for (int i = 0; i + 1 < n; ++i) {   // an up-pointing chevron between neighbours: merge this way
+            glm::vec2 g = (at(i) + at(i + 1)) * 0.5f;
+            t.Shape(UiShape::tri({g.x - 3.0f * u, g.y + 2.0f * u}, {g.x + 3.0f * u, g.y + 2.0f * u}, {g.x, g.y - 2.5f * u}).fill(ui::kClay, 0.8f));
+        }
+        for (int i = 0; i < n; ++i) {
+            const bool held = i == int(nextFruit);
+            if (held) t.Shape(UiShape::circle(at(i), radius(i) + 4.5f * u).ring(1.8f * u).fill(ui::kInk, 0.95f));
+            DrawFruitBall(at(i), radius(i), i, held ? 1.0f : 0.85f);
+        }
+    }
+
+    // "+0.3" style tags on the dotted rings of the nearest fruit just off the slice:
+    // how far off in w, and on which side.
+    void RenderRingTags() {
+        if (renderer.viewMode == ViewMode::Eye || !FourDUnlocked()) return;
+        TextRenderer& t = *t_rend;
+        const float u = UiScale();
+        const glm::vec4 normal = state.cam.basis()[3], eye = state.cam.position();
+        struct Tag { float gap, off; glm::vec4 centre; float radius; };
+        std::vector<Tag> tags;
+        for (int i = 0; i < MAX_OBJECTS; ++i) {
+            if (!physics_solver->has_obj[i] || physics_solver->objects[i].hidden) continue;
+            const auto& o = physics_solver->objects[i];
+            const float off = glm::dot(o.position - eye, normal), gap = std::abs(off) - o.radius;
+            if (gap > 0.0f && gap < 1.0f) tags.push_back({gap, off, o.position - normal * off, o.radius});
+        }
+        std::sort(tags.begin(), tags.end(), [](const Tag& a, const Tag& b) { return a.gap < b.gap; });
+        FaceScope f(t, TextRenderer::Display);
+        for (size_t i = 0; i < std::min<size_t>(tags.size(), 3); ++i) {
+            glm::vec2 c, e;
+            if (!ProjectPx(tags[i].centre, c) || !ProjectPx(tags[i].centre + state.cam.basis()[0] * tags[i].radius, e)) continue;
+            char buf[16];
+            snprintf(buf, sizeof buf, "%+.1f", tags[i].off);
+            const float s = 0.5f * u, w = t.GetTextWidth(buf, s) + 16.0f * u, h = 24.0f * u;
+            const float rp = glm::length(e - c) * 0.7071f;
+            const glm::vec2 p(c.x + rp, c.y - rp - h * 0.5f);
+            t.Shape(UiShape::rect(p.x, p.y, w, h, h * 0.5f).fill(ui::kShadow, 0.85f));
+            t.RenderText(buf, p.x + 8.0f * u, p.y + (h - t.CapHeight(s)) * 0.5f, s, DepthUiColor(tags[i].off));
         }
     }
 
@@ -1104,7 +1182,7 @@ public:
         t.Shape(UiShape::circle(c + glm::vec2(-0.32f, -0.36f) * r, r * 0.26f).fill(glm::vec3(1.0f), 0.5f * alpha));
     }
 
-    // View, help and pause under the next card. The view button names the view and its key.
+    // View, help and pause: three round icon buttons top right. Names and keys are in the tooltips.
     void RenderHudButtons(float dt) {
         TextRenderer& t = *t_rend;
         const float u = UiScale(), m = HudMargin();
@@ -1114,42 +1192,21 @@ public:
             ui::approach(hudHover[i], i == hover ? 1.0f : 0.0f, dt, 18.0f);
             hudPress[i] = std::max(0.0f, hudPress[i] - dt * 6.0f);
         }
-        const float br = 22.0f * u, y = m + TopCardHeight() + 16.0f * u;
-        float x = Width - m;
-        hudRect[HudPause] = {x - 2.0f * br, y, 2.0f * br, 2.0f * br};
-        x -= 2.0f * br + 10.0f * u;
-        hudRect[HudHelp] = {x - 2.0f * br, y, 2.0f * br, 2.0f * br};
-        x -= 2.0f * br + 10.0f * u;
+        const float br = 22.0f * u;
         const bool eye = renderer.viewMode == ViewMode::Eye;
-        const std::string label = eye ? "4D eye" : "Slice";
-        float vw;
-        {
-            FaceScope f(t, TextRenderer::Display);
-            // The key letters are left out for touch.
-            vw = 2.0f * br * 0.9f + t.GetTextWidth(label, 0.6f * u) + 16.0f * u +
-                 (touchUI ? 6.0f * u : 10.0f * u + ui::keycapWidth(t, "M", 22.0f * u));
+        const ui::Icon icons[] = {eye ? ui::Icon::Eye : ui::Icon::Slice, ui::Icon::Help, ui::Icon::Pause};
+        float x = Width - m;
+        for (int i = HudPause; i >= HudView; --i) {
+            hudRect[i] = {x - 2.0f * br, m, 2.0f * br, 2.0f * br};
+            hudVisible[i] = true;
+            ui::iconButton(t, hudRect[i].centre(), br, icons[i], u, hudHover[i], hudPress[i]);
+            x -= 2.0f * br + 10.0f * u;
         }
-        hudRect[HudView] = {x - vw, y, vw, 2.0f * br};
-        hudVisible[HudView] = hudVisible[HudHelp] = hudVisible[HudPause] = true;
-
-        ui::iconButton(t, hudRect[HudPause].centre(), br, ui::Icon::Pause, u, hudHover[HudPause], hudPress[HudPause]);
-        ui::iconButton(t, hudRect[HudHelp].centre(), br, ui::Icon::Help, u, hudHover[HudHelp], hudPress[HudHelp]);
-        {
-            const ui::Rect& v = hudRect[HudView];
-            ui::pill(t, v, u, ui::Tone::Secondary, hudHover[HudView], hudPress[HudView]);
-            float sink = 4.0f * u * hudPress[HudView];
-            ui::icon(t, eye ? ui::Icon::Eye : ui::Icon::Slice, {v.x + br * 0.95f, v.y + br + sink}, br * 1.1f, ui::kInk);
-            FaceScope f(t, TextRenderer::Display);
-            float s = 0.6f * u;
-            float lx = v.x + 2.0f * br * 0.9f;
-            t.RenderText(label, lx, v.y + (v.h - t.CapHeight(s)) * 0.5f + sink, s, ui::kInk);
-            if (!touchUI) ui::keycap(t, "M", lx + t.GetTextWidth(label, s) + 10.0f * u, v.y + (v.h - 22.0f * u) * 0.5f - 1.0f * u + sink, 22.0f * u);
-        }
-        // Tooltip for the round buttons.
-        if (hover == HudHelp || hover == HudPause) {
-            const char* tip = hover == HudHelp ? "Controls  ?" : "Pause  Esc";
+        if (hover == HudView || hover == HudHelp || hover == HudPause) {
+            const std::string tip = hover == HudView ? std::string(eye ? "4D eye view" : "Slice view") + (touchUI ? "" : "  M")
+                                  : hover == HudHelp ? "How to play  ?" : "Pause  Esc";
             FaceScope f(t, TextRenderer::Body);
-            float s = 0.46f * u, w = t.GetTextWidth(tip, s) + 20.0f * u, h = 26.0f * u;
+            float s = 0.5f * u, w = t.GetTextWidth(tip, s) + 20.0f * u, h = 28.0f * u;
             const ui::Rect& b = hudRect[hover];
             float tx = std::min(b.centre().x - w * 0.5f, Width - m - w);
             float a = hudHover[hover];
@@ -1158,18 +1215,7 @@ public:
         }
     }
 
-    // First seconds of a game (after the tutorial): the three inputs that matter, fading out.
-    void RenderStarterChips() {
-        if (tutorialActive || playClock > 10.0f) return;
-        float a = ui::clamp01((playClock - 0.3f) / 0.5f) * ui::clamp01((10.0f - playClock) / 1.5f);
-        if (a <= 0.0f) return;
-        const float u = UiScale();
-        float h = 34.0f * u;
-        float bottom = (showDepthStrip && FourDUnlocked()) ? Height - DepthStripHeight() - HudMargin() - 16.0f * u : Height - HudMargin();
-        ui::keyChipRow(*t_rend, StarterChips(), Width * 0.5f, bottom - h, h, a, Width - 2.0f * HudMargin());
-    }
-
-    // Bottom-left: how far the slice is turned and moved, the view, and a home button.
+    // Bottom-left corner group: the slice dial (tilt from home) and, while the slice is off home, the Home pill with its key.
     void RenderSliceDial(float dt) {
         hudVisible[HudHome] = false;
         if (!FourDUnlocked()) return;
@@ -1180,37 +1226,30 @@ public:
         t.Shape(UiShape::rect(r.x, r.y, r.w, r.h, 20.0f * u).fill(ui::kGlaze2, 0.72f));
         t.Shape(UiShape::rect(r.x, r.y, r.w, r.h, 20.0f * u).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.35f));
         const float tilt = glm::degrees(state.cam.tilt());
-        const float off = state.cam.offset;
-        glm::vec2 c(r.x + r.w * 0.5f, r.y + r.h * 0.46f);
-        float rad = r.w * 0.30f, th = 5.0f * u;
+        glm::vec2 c = r.centre();
+        float rad = r.w * 0.33f, th = 5.0f * u;
         t.Shape(UiShape::arcRing(c, rad, th, 0.0f, 6.2832f).fill(ui::kCream, 0.18f));
         float sweep = glm::radians(std::clamp(tilt, 0.0f, 180.0f)) * 2.0f;
         if (sweep > 0.01f) t.Shape(UiShape::arcRing(c, rad, th, -1.5708f, sweep).fill(DepthUiColor(tilt / 60.0f), 1.0f));
         {
             FaceScope f(t, TextRenderer::Display);
             std::string deg = std::to_string(int(std::lround(tilt))) + "\xC2\xB0";
-            float s = ui::fit(t, deg, 0.66f * u, rad * 1.6f);
+            float s = ui::fit(t, deg, 0.7f * u, rad * 1.6f);
             ui::textCentered(t, deg, c.x, c.y - t.CapHeight(s) * 0.5f, s, ui::kCream);
         }
-        {
-            FaceScope f(t, TextRenderer::Body);
-            if (std::abs(off) >= 0.005f) {
-                char buf[32];
-                snprintf(buf, sizeof buf, "w %+.1f", off);
-                float s = ui::fit(t, buf, 0.5f * u, r.w - 10.0f * u);
-                ui::textCentered(t, buf, c.x, r.y + r.h - 7.0f * u - t.CapHeight(s), s, ui::kCream, 0.8f);
-            }
-        }
-        const bool away = tilt > 1.0f || std::abs(off) > 0.01f;
+        const bool away = tilt > 1.0f || std::abs(state.cam.offset) > 0.01f;
         ui::approach(homeShown, away ? 1.0f : 0.0f, dt, 10.0f);
         if (homeShown > 0.02f) {
-            float br = 20.0f * u;
-            glm::vec2 bc(r.x + r.w + 14.0f * u + br, r.y + br + 4.0f * u);
-            hudRect[HudHome] = {bc.x - br, bc.y - br, 2.0f * br, 2.0f * br};
+            FaceScope f(t, TextRenderer::Display);
+            const float kh = 24.0f * u, ph = 40.0f * u, ic = 22.0f * u;
+            const float pw = 14.0f * u + ic + (touchUI ? 14.0f * u : 8.0f * u + ui::keycapWidth(t, "H", kh) + 12.0f * u);
+            hudRect[HudHome] = {r.x + r.w + 12.0f * u, r.y + (r.h - ph) * 0.5f, pw, ph};
             hudVisible[HudHome] = homeShown > 0.5f;
-            float pop = ui::easeOutBack(homeShown);
-            ui::iconButton(t, bc, br * pop, ui::Icon::Home, u, hudHover[HudHome], hudPress[HudHome], homeShown, homing);
-            if (!touchUI) ui::keycap(t, "H", bc.x - 11.0f * u, bc.y + br + 10.0f * u, 22.0f * u, homeShown);
+            const ui::Rect& h = hudRect[HudHome];
+            const float a = homeShown, sink = 3.0f * u * hudPress[HudHome];
+            ui::pill(t, h, u, homing ? ui::Tone::Primary : ui::Tone::Secondary, hudHover[HudHome], hudPress[HudHome], a);
+            ui::icon(t, ui::Icon::Home, {h.x + 14.0f * u + ic * 0.5f, h.y + h.h * 0.5f + sink}, ic, homing ? ui::kOnGold : ui::kInk, a);
+            if (!touchUI) ui::keycap(t, "H", h.x + 14.0f * u + ic + 8.0f * u, h.y + (h.h - kh) * 0.5f + sink, kh, a);
         }
     }
 
@@ -1225,7 +1264,7 @@ public:
                  qualityName(renderer.quality()), renderer.gpuMs(), rw, rh, renderer.renderScale * 100.0f,
                  ViewLabel().c_str(), glm::degrees(state.cam.tilt()), state.cam.offset);
         float s = 0.46f * u, w = t.GetTextWidth(buf, s) + 24.0f * u, h = 30.0f * u;
-        float x = (Width - w) * 0.5f, y = HudMargin() + TopCardHeight() + 14.0f * u;
+        float x = (Width - w) * 0.5f, y = HudMargin();
         t.Shape(UiShape::rect(x, y, w, h, 8.0f * u).fill(ui::kShadow, 0.8f));
         t.RenderText(buf, x + 12.0f * u, y + (h - t.CapHeight(s)) * 0.5f, s, ui::kCream);
     }
@@ -1246,13 +1285,13 @@ public:
             {"Move the mouse over the bowl and click to drop a fruit.", "Right-drag turns the camera around the bowl."},
             {"Two of the same fruit merge into the next one.", "Drop a match next to one already in the bowl."},
             {"Everything here is a slice of a 4D world.", "Scroll the wheel, middle-drag, or hold A or D to turn the slice."},
-            {"Fruit just off the slice show as dotted rings; the track below places every fruit in w.", "Press H or Space to come back to the default slice."},
+            {"Fruit just off the slice show as dotted rings; the rail below places every fruit in w.", "Press H or Space to come back to the default slice."},
         };
         static const char* touchLines[][2] = {
             {"Drag over the bowl and lift your finger to drop a fruit.", "Drag with two fingers to turn the camera around the bowl."},
             {"Two of the same fruit merge into the next one.", "Drop a match next to one already in the bowl."},
             {"Everything here is a slice of a 4D world.", "Twist two fingers to turn the slice."},
-            {"Fruit just off the slice show as dotted rings; the track below places every fruit in w.", "Twist back, or tap the home button, to return to the default slice."},
+            {"Fruit just off the slice show as dotted rings; the rail below places every fruit in w.", "Twist back, or tap the home button, to return to the default slice."},
         };
         const auto& lines = touchUI ? touchLines : mouseLines;
         const int s = std::min(tutorialStep, kTutorialSteps - 1);
@@ -1305,9 +1344,11 @@ public:
         }
     }
 
-    // The w track: every fruit placed along the slice normal (world w at tilt 0),
-    // stacked by height. The cream bar is the current slice; fruit it cuts are
-    // bright, the rest faded. A triangle marks where the held fruit will drop.
+    // The w rail under the bowl, about the bowl's width: every fruit placed along
+    // the slice normal (world w at tilt 0), stacked by height. The cream bar is
+    // the current slice, the gold bracket the w range in which a fruit like the
+    // held one is cut by it; fruit it cuts are bright, the rest faded. A triangle
+    // marks where the held fruit will drop. The label says where the slice is.
     void RenderDepthStrip(const Hit4& hit) {
         if (!showDepthStrip || !FourDUnlocked()) return;
         TextRenderer& t = *t_rend;
@@ -1323,15 +1364,16 @@ public:
         if (hit.hit) span = std::max(span, std::abs(depth(DropCenter(hit))) + 0.25f);
         const float u = UiScale(), m = HudMargin();
         const float h = DepthStripHeight();
-        const float x = m + h + 14.0f * u + 40.0f * u + 14.0f * u;   // after the slice dial and its home button
-        const float w = std::min(Width * 0.62f, Width - x - m);
+        const float left = m + h + 12.0f * u + 100.0f * u + 12.0f * u;   // after the slice dial and its Home pill
+        const float w = std::min(0.78f * Height, Width - left - m);
+        const float x = std::max((Width - w) * 0.5f, left);
         const float y = Height - h - m;
         const float pad = std::min(54.0f * u, w * 0.12f);
         auto screenX = [&](float d) { return x + w * 0.5f + d / span * (w * 0.5f - pad); };
 
         t.Shape(UiShape::rect(x, y, w, h, 20.0f * u).fill(ui::kGlaze2, 0.72f));
         t.Shape(UiShape::rect(x, y, w, h, 20.0f * u).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.35f));
-        const float top = y + 14.0f * u, rail = y + h - 16.0f * u;
+        const float top = y + 38.0f * u, rail = y + h - 18.0f * u;
         // Rail, coloured from coral (-w) through gold (the slice) to sky (+w).
         const int seg = 40;
         for (int i = 0; i < seg; ++i) {
@@ -1352,8 +1394,20 @@ public:
                 t.Shape(UiShape::capsule({screenX(lane), top}, {screenX(lane), rail}, 0.8f * u).fill(ui::kGold, 0.3f));
             }
         }
-        // The slice: a cream bar with a soft glow.
-        const float sx = screenX(slice);
+        {
+            FaceScope f(t, TextRenderer::Display);
+            char buf[16];
+            snprintf(buf, sizeof buf, "%+.1f", slice);
+            const float s = 0.5f * u, lx = x + 18.0f * u, ly = y + 12.0f * u;
+            t.RenderText("SLICE w", lx, ly, s, ui::kTerracotta);
+            t.RenderText(buf, lx + t.GetTextWidth("SLICE w ", s), ly, s, ui::kInk);
+        }
+        // The slice: a cream bar with a soft glow, and a bracket for the w range that cuts a held-size fruit.
+        const float sx = screenX(slice), half = FruitManager::getFruitProperties(nextFruit).radius;
+        t.Shape(UiShape::rect(screenX(slice - half), top - 6.0f * u, screenX(slice + half) - screenX(slice - half), rail - top + 16.0f * u, 6.0f * u)
+                    .fill(ui::kGold, 0.1f));
+        t.Shape(UiShape::rect(screenX(slice - half), top - 6.0f * u, screenX(slice + half) - screenX(slice - half), rail - top + 16.0f * u, 6.0f * u)
+                    .ring(std::max(1.0f, 1.4f * u)).fill(ui::kGold, 0.9f));
         t.Shape(UiShape::capsule({sx, top - 4.0f * u}, {sx, rail + 6.0f * u}, 6.0f * u).fill(ui::kCream, 0.18f).soft(6.0f * u));
         t.Shape(UiShape::capsule({sx, top - 4.0f * u}, {sx, rail + 6.0f * u}, 1.8f * u).fill(ui::kCream, 0.95f));
         // Fruit, far ones first so the cut ones sit on top.
@@ -1384,47 +1438,59 @@ public:
         }
     }
 
-    // Combo badge under the score card, popping on each merge; a soft red
-    // vignette and a warning pill when the pile nears the rim.
-    void RenderEffectsUI(float dt) {
-        TextRenderer& t = *t_rend;
-        const float u = UiScale(), m = HudMargin();
-        if (danger > 0.02f) {
-            float pulse = 0.5f + 0.5f * std::sin(time * 7.0f);
-            float a = danger * (0.35f + 0.35f * pulse);
-            float e = std::max(24.0f, Height * 0.05f) * (0.6f + danger);
-            t.Shape(UiShape::rect(-e, -e, Width + 2.0f * e, Height + 2.0f * e, e).ring(e * 1.4f).soft(e * 1.2f).fill(ui::kDanger, a));
-            if (danger > 0.5f) {
-                FaceScope f(t, TextRenderer::Display);
-                const std::string warn = "Bowl almost full!";
-                float s = 0.62f * u, h = 40.0f * u, w = t.GetTextWidth(warn, s) + 40.0f * u;
-                float k = 1.0f + 0.04f * pulse;
-                ui::Rect r{(Width - w * k) * 0.5f, m + 4.0f * u, w * k, h * k};
-                t.Shape(UiShape::rect(r.x, r.y + 4.0f * u, r.w, r.h, r.h * 0.5f).fill(ui::kFoot));
-                t.Shape(UiShape::rect(r.x, r.y, r.w, r.h, r.h * 0.5f).grad(glm::mix(ui::kDanger, glm::vec3(1.0f), 0.2f), ui::kDanger));
-                ui::textCentered(t, warn, Width * 0.5f, r.y + (r.h - t.CapHeight(s * k)) * 0.5f, s * k, ui::kCream);
-            }
+    // The bowl's rim as screen points: where the slice cuts the ring of the bowl at
+    // its lip. The bowl is a glome (centre c, inner radius R); the lip is its
+    // intersection with the plane y = lip, so in slice coordinates it is a circle
+    // (sphere cut by a plane). Empty when the slice misses it.
+    std::vector<glm::vec2> RimOutline(int n = 96) const {
+        std::vector<glm::vec2> out;
+        const glm::mat4 R = state.cam.basis();
+        const glm::vec4 eye = state.cam.position();
+        const glm::vec4 c = glm::transpose(R) * (boundary.center - eye);   // centre in slice coords; w is its distance off the slice
+        const float inner = boundary.radius - boundary.margin;
+        const glm::vec3 g(R[0].y, R[1].y, R[2].y);                         // how slice coords move world y
+        const float gl = glm::length(g), s2 = inner * inner - c.w * c.w;
+        if (gl < 1e-3f || s2 <= 0.0f) return out;
+        const float lip = boundary.center.y - inner * std::cos(boundary.cutoffAngle);
+        const glm::vec3 gh = g / gl, q0(c);
+        const float t = (lip - eye.y - glm::dot(g, q0)) / gl, r2 = s2 - t * t;
+        if (r2 <= 0.0f) return out;
+        const glm::vec3 a = glm::normalize(glm::cross(gh, std::abs(gh.x) < 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0)));
+        const glm::vec3 b = glm::cross(gh, a), mid = q0 + gh * t;
+        for (int i = 0; i < n; ++i) {
+            const float ang = glm::two_pi<float>() * float(i) / float(n);
+            glm::vec2 px;
+            if (ProjectPx(state.cam.sliceToWorld(mid + (a * std::cos(ang) + b * std::sin(ang)) * std::sqrt(r2)), px)) out.push_back(px);
         }
-        const bool showCombo = combo >= 2 && comboTimer > 0.0f;
-        ui::approach(comboShown, showCombo ? std::min(1.0f, comboTimer / 0.4f) : 0.0f, dt, 12.0f);
-        if (comboShown > 0.02f && lastCombo >= 2) {
-            if (showCombo) lastCombo = combo;
+        return out;
+    }
+
+    // Danger: a red dashed glow on the bowl's rim, pulsing, with the label on the rim.
+    void RenderEffectsUI() {
+        if (danger <= 0.02f) return;
+        TextRenderer& t = *t_rend;
+        const float u = UiScale();
+        const std::vector<glm::vec2> rim = RimOutline();
+        if (rim.size() < 8) return;
+        const float pulse = 0.5f + 0.5f * std::sin(time * 7.0f);
+        const float a = std::min(1.0f, danger * 1.2f) * (0.65f + 0.35f * pulse);
+        for (size_t i = 0; i < rim.size(); ++i) {
+            const glm::vec2 p = rim[i], q = rim[(i + 1) % rim.size()];
+            DrawLine(p, q, 7.0f * u, ui::kDanger, 0.14f * a);
+            DrawLine(p, q, 3.5f * u, ui::kDanger, 0.3f * a);
+            if (i % 3 != 2) DrawLine(p, q, 1.6f * u, glm::mix(ui::kDanger, glm::vec3(1.0f), 0.35f), a);
+        }
+        if (danger > 0.5f) {
+            const glm::vec2 top = *std::min_element(rim.begin(), rim.end(), [](const glm::vec2& p, const glm::vec2& q) { return p.y < q.y; });
             FaceScope f(t, TextRenderer::Display);
-            std::string text = "Combo \xC3\x97" + std::to_string(lastCombo);
-            float pop = 1.0f + 0.25f * ui::easeOutBack(comboPop);
-            float s = (0.72f + 0.05f * std::min(lastCombo, 6)) * u * pop;
-            float h = t.CapHeight(s) + 22.0f * u * pop, w = t.GetTextWidth(text, s) + 32.0f * u * pop;
-            ui::Rect r{m, m + TopCardHeight() + 16.0f * u, w, h};
-            float a = comboShown;
-            t.Shape(UiShape::rect(r.x, r.y + 4.0f * u, r.w, r.h, r.h * 0.5f).fill(ui::kGoldFoot, a));
-            t.Shape(UiShape::rect(r.x, r.y, r.w, r.h, r.h * 0.5f).grad(ui::kGoldTop, ui::kGoldBottom, a));
-            t.Shape(UiShape::tri({r.x + r.h * 0.25f, r.y}, {r.x + r.w, r.y}, {r.x + r.w, r.y + r.h * 0.5f}).fill(glm::vec3(1.0f), 0.14f * a));
-            t.RenderText(text, r.x + 16.0f * u * pop, r.y + (r.h - t.CapHeight(s)) * 0.5f, s, ui::kOnGold, a);
-        } else if (showCombo) {
-            lastCombo = combo;
+            const std::string warn = "Almost full";
+            const float s = 0.6f * u * (1.0f + 0.04f * pulse), h = 34.0f * u, w = t.GetTextWidth(warn, s) + 32.0f * u;
+            ui::Rect r{top.x - w * 0.5f, top.y - h * 0.5f, w, h};
+            t.Shape(UiShape::rect(r.x, r.y + 3.0f * u, r.w, r.h, r.h * 0.5f).fill(ui::kFoot));
+            t.Shape(UiShape::rect(r.x, r.y, r.w, r.h, r.h * 0.5f).grad(glm::mix(ui::kDanger, glm::vec3(1.0f), 0.2f), ui::kDanger));
+            ui::textCentered(t, warn, top.x, r.y + (r.h - t.CapHeight(s)) * 0.5f, s, ui::kCream);
         }
     }
-    int lastCombo = 0;                // the combo the fading badge shows
 
 
     void Render() {
@@ -1517,7 +1583,7 @@ public:
         if (key == menuBuiltFor) return;
         menuBuiltFor = key;
         if (page == Page::Settings) BuildSettingsMenu();
-        else if (page == Page::Controls) BuildControlsMenu();
+        else if (page == Page::HowTo) BuildHowToMenu();
         else if (State == GAME_MENU) BuildTitleMenu();
         else if (State == GAME_PAUSED) BuildPauseMenu();
         else BuildGameOverMenu();
@@ -1527,13 +1593,7 @@ public:
     void Open(Page p) { returnPage = page; page = p; EnsureMenu(); }
     void ClosePage() {
         page = returnPage; returnPage = Page::None;
-        if (controlsFromGame && page == Page::None) { controlsFromGame = false; State = GAME_ACTIVE; }
-    }
-
-    // Key chips at the bottom of the title screen: the three inputs that matter, and where the rest are.
-    std::vector<std::pair<std::string, std::string>> StarterChips() const {
-        if (touchUI) return {{"Lift", "drop"}, {"2 fingers", "orbit"}, {"Twist", "turn into 4D"}, {"?", "all controls"}};
-        return {{"Click", "drop"}, {"Right drag", "orbit"}, {"Wheel", "turn into 4D"}, {"?", "all controls"}};
+        if (howToFromGame && page == Page::None) { howToFromGame = false; State = GAME_ACTIVE; }
     }
 
     void BuildTitleMenu() {
@@ -1543,17 +1603,15 @@ public:
         st.subtitle = "Merge fruit in four dimensions";
         st.hero = true;
         st.width = 360.0f;
-        st.keys = {};
+        st.keys.clear();
         if (high_score > 0) st.note = [this] { return "Best  " + ui::thousands(high_score); };
-        st.sceneChips = StarterChips();
         std::vector<MenuItem> items = {
             MenuItem::button("Play", [this] { Reset(); if (!tutorialSeen) StartTutorial(0); }).withIcon(ui::Icon::Play).asPrimary(),
-            MenuItem::button("Tutorial", [this] { Reset(); StartTutorial(0); }).withIcon(ui::Icon::Book),
-            MenuItem::button("Controls", [this] { Open(Page::Controls); }).withIcon(ui::Icon::Keys).sameRow(),
+            MenuItem::button("How to play", [this] { Open(Page::HowTo); }).withIcon(ui::Icon::Book),
             MenuItem::button("Settings", [this] { Open(Page::Settings); }).withIcon(ui::Icon::Gear),
         };
 #ifndef __EMSCRIPTEN__
-        items.push_back(MenuItem::button("Quit", [this] { if (window) glfwSetWindowShouldClose(window, GLFW_TRUE); }).withIcon(ui::Icon::Quit).sameRow());
+        items.push_back(MenuItem::button("Quit", [this] { if (window) glfwSetWindowShouldClose(window, GLFW_TRUE); }).withIcon(ui::Icon::Quit));
 #endif
         menu.set(std::move(items), std::move(st));
     }
@@ -1583,7 +1641,7 @@ public:
         menu.set({
             MenuItem::button("Resume", [this] { State = GAME_ACTIVE; }).withIcon(ui::Icon::Play).asPrimary(),
             MenuItem::button("Restart", [this] { Reset(); }).withIcon(ui::Icon::Restart),
-            MenuItem::button("Controls", [this] { Open(Page::Controls); }).withIcon(ui::Icon::Keys).sameRow(),
+            MenuItem::button("How to play", [this] { Open(Page::HowTo); }).withIcon(ui::Icon::Book).sameRow(),
             MenuItem::button("Settings", [this] { Open(Page::Settings); }).withIcon(ui::Icon::Gear),
             MenuItem::button("Menu", [this] { State = GAME_MENU; }).withIcon(ui::Icon::Home).sameRow(),
         }, std::move(st));
@@ -1693,12 +1751,11 @@ public:
         items.push_back(MenuItem::slider("Music", [this] { return musicVolume; }, [this](float v) { musicVolume = v; ApplyVolumeSettings(); }));
         items.push_back(MenuItem::slider("Sound effects", [this] { return sfxVolume; }, [this](float v) { sfxVolume = v; ApplyVolumeSettings(); }));
         items.push_back(MenuItem::button("Back", [this] { ClosePage(); }).withIcon(ui::Icon::Back));
-        items.push_back(MenuItem::button("Controls", [this] { Open(Page::Controls); }).withIcon(ui::Icon::Keys).sameRow());
         menu.set(std::move(items), std::move(st));
     }
 
     // Every binding, grouped, keys drawn as keycaps, two per line.
-    std::vector<MenuItem> ControlsItems() const {
+    std::vector<MenuItem> HowToItems() const {
         std::vector<MenuItem> touch = {
             MenuItem::header("Touch"),
             MenuItem::info("Drag", "aim the drop"),
@@ -1744,19 +1801,20 @@ public:
         return keys;
     }
 
-    void BuildControlsMenu() {
+    void BuildHowToMenu() {
         MenuStyle st;
-        st.title = "Controls";
+        st.title = "How to play";
         st.width = 860.0f;
         st.keyColumn = 172.0f;
         st.keys = KeyHints({{"Esc", "back"}});
-        std::vector<MenuItem> items = ControlsItems();
+        std::vector<MenuItem> items = HowToItems();
         if (Width < Height) { // portrait: one column, so the text stays readable
             st.width = 380.0f;
             st.keyColumn = 130.0f;
             for (auto& m : items) m.joinRow = false;
         }
-        items.push_back(MenuItem::button("Back", [this] { ClosePage(); }).withIcon(ui::Icon::Back));
+        if (State == GAME_MENU) items.push_back(MenuItem::button("Start the tutorial", [this] { page = returnPage = Page::None; Reset(); StartTutorial(0); }).withIcon(ui::Icon::Book).asPrimary());
+        items.push_back(MenuItem::button("Back", [this] { ClosePage(); }).withIcon(ui::Icon::Back).sameRow());
         menu.set(std::move(items), std::move(st));
         menu.focus = int(menu.itemCount()) - 1;
     }

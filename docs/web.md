@@ -18,7 +18,7 @@ It is the HTML5 build on the itch page, played in the page on desktop and on pho
 - **Saves.** Best score, the tutorial flag and the view live in IndexedDB, mounted at `/persist` before `main` runs; `FileSystem::writeUserFile` syncs after each write.
 - **Window.** The canvas fills the page at the device pixel ratio; resolution still adapts to the frame time. Quit is hidden (the tab closes the game). The page keeps every touch, so it never scrolls, zooms or opens a long-press menu.
 - **Touch.** Gestures map onto the mouse and wheel input; see docs/controls.md, Touch. A coarse pointer (a phone or tablet) starts with touch hints.
-- **Narrow screens.** Narrower than 3:4 the camera widens its horizontal view, so the bowl fits a portrait phone; the UI scales by the shorter of height/720 and width/400, chip rows wrap, and the Controls page goes to one column.
+- **Narrow screens.** Narrower than 3:4 the camera widens its horizontal view, so the bowl fits a portrait phone; the UI scales by the shorter of height/720 and width/400, chip rows wrap, and the How to play page goes to one column.
 - **No recording, F9 or timer queries.** Resolution adapts from frame time.
 
 ## Measured
