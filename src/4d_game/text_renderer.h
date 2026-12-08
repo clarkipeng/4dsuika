@@ -99,6 +99,10 @@ public:
     void FillPoly(const std::vector<glm::vec2>& points, glm::vec3 color, float alpha = 1.0f);
     // Antialiased SDF shape.
     void Shape(const UiShape& s);
+    // An RGBA PNG as a mipmapped GL texture (premultiplied); 0 if it can't be read.
+    static unsigned int LoadImage(const std::string& path);
+    // A square image centred on c, `size` points wide.
+    void Image(unsigned int tex, glm::vec2 c, float size, float alpha = 1.0f);
 };
 
 // Restores the previous face at the end of a scope.

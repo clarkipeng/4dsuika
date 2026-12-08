@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 // One baked glyph before packing: an 8-bit coverage bitmap and its metrics in pixels.
 struct GlyphBitmap {
     uint32_t code = 0;
@@ -164,6 +167,49 @@ void TextRenderer::Shape(const UiShape& s)
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
+}
+
+unsigned int TextRenderer::LoadImage(const std::string& path)
+{
+    int w, h, n;
+    unsigned char* px = stbi_load(path.c_str(), &w, &h, &n, 4);
+    if (!px) { std::cout << "ERROR::IMAGE: Failed to load " << path << "\n"; return 0; }
+    for (int i = 0; i < w * h; ++i)   // premultiply so mipmaps don't bleed the transparent pixels' colour
+        for (int k = 0; k < 3; ++k) px[4 * i + k] = (unsigned char)((px[4 * i + k] * px[4 * i + 3] + 127) / 255);
+    unsigned int tex;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    stbi_image_free(px);
+    return tex;
+}
+
+void TextRenderer::Image(unsigned int tex, glm::vec2 c, float size, float alpha)
+{
+    if (!tex || alpha <= 0.0f) return;
+    const float x0 = c.x - size * 0.5f, y0 = c.y - size * 0.5f, x1 = x0 + size, y1 = y0 + size;
+    const std::vector<float> v = {x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1,
+                                  x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1};
+    shader->use();
+    shader->setFloat("textImage", 1.0f);
+    shader->setFloat("textAlpha", alpha);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    stream(v);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    shader->setFloat("textImage", 0.0f);
 }
 
 void TextRenderer::LoadFace(int face, const std::string& fontPath, unsigned int pixelSize)

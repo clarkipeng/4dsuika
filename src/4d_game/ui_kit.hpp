@@ -2,7 +2,7 @@
 // The game's one visual system ("sunset facets", docs/ui.md): colours taken
 // from the scene, dark translucent plum panels with a thin gold edge and
 // chamfered corners like the low-poly island, sun-gold primary buttons, the
-// sunset triangle ribbon, Chakra Petch type, line icons, and easing helpers so
+// sunset triangle ribbon, Fredoka type, line icons, and easing helpers so
 // every state change moves. Everything draws through TextRenderer::Shape
 // (antialiased SDF shapes) and RenderText.
 #include <algorithm>

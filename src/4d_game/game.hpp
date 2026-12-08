@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <thread>
 #include <vector>
@@ -76,6 +77,7 @@ public:
     TextRenderer    *t_rend = nullptr;
     Shader          *text_shader = nullptr;
     Shader          *shape_shader = nullptr;
+    unsigned int    fruitIcon[int(WATERMELON) + 1] = {};   // Blender renders, tools/fruit_icons.py
 
     PhysicSolver *physics_solver;
     tp::ThreadPool *thread_pool;
@@ -254,12 +256,17 @@ public:
         shape_shader = new Shader(FileSystem::getPath("resources/shaders/ui_shape.vs").c_str(), FileSystem::getPath("resources/shaders/ui_shape.fs").c_str());
         t_rend = new TextRenderer(text_shader);
         t_rend->SetShapeShader(shape_shader);
+        for (int i = 0; i <= int(WATERMELON); ++i) {
+            char file[64];
+            std::snprintf(file, sizeof file, "resources/icons/fruit_%02d_%s.png", i, kFruitNames[i]);
+            fruitIcon[i] = TextRenderer::LoadImage(FileSystem::getPath(file));
+        }
         try {
-            // Chakra Petch (OFL): its cut-corner letters match the chamfered panels and the
-            // faceted scene. Semi-bold for body text, bold for titles, numbers and buttons.
+            // Fredoka (OFL): round, bubbly letters to go with the fruit icons.
+            // Semi-bold for body text, bold for titles, numbers and buttons.
             // Baked large and mipmapped so the HUD stays crisp from 720p to 4K.
-            t_rend->LoadFace(TextRenderer::Body, FileSystem::getPath("resources/fonts/ChakraPetch-SemiBold.ttf"), 64);
-            t_rend->LoadFace(TextRenderer::Display, FileSystem::getPath("resources/fonts/ChakraPetch-Bold.ttf"), 128);
+            t_rend->LoadFace(TextRenderer::Body, FileSystem::getPath("resources/fonts/Fredoka-SemiBold.ttf"), 64);
+            t_rend->LoadFace(TextRenderer::Display, FileSystem::getPath("resources/fonts/Fredoka-Bold.ttf"), 128);
         } catch (const std::exception& e) {
             std::cerr << "Failed to load font: " << e.what() << std::endl;
         }
@@ -1107,14 +1114,16 @@ public:
         const float ns = 0.78f * u, ps = 0.5f * u;
         { FaceScope f(t, TextRenderer::Display); nameW = t.GetTextWidth(name, ns); }
         { FaceScope f(t, TextRenderer::Body); placeW = t.GetTextWidth(place, ps); }
-        const float w = std::max(nameW, placeW) + 32.0f * u, h = 62.0f * u;
+        const float icon = 40.0f * u, w = std::max(nameW, placeW) + 32.0f * u + icon + 6.0f * u, h = 62.0f * u;
         ui::Rect r{std::clamp(c.x + glm::length(edge - c) + 18.0f * u, m, Width - m - 70.0f * u - w), std::max(c.y - h * 0.5f, m), w, h};
         ui::glazePanel(t, r, u, 1.0f, 14.0f * u);
-        { FaceScope f(t, TextRenderer::Display); t.RenderText(name, r.x + 16.0f * u, r.y + 11.0f * u, ns, ui::kInk); }
-        { FaceScope f(t, TextRenderer::Body); t.RenderText(place, r.x + 16.0f * u, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
+        DrawFruitIcon({r.x + 12.0f * u + icon * 0.5f, r.y + h * 0.5f}, icon * 0.43f, int(nextFruit), 1.0f);
+        const float tx = r.x + 16.0f * u + icon + 6.0f * u;
+        { FaceScope f(t, TextRenderer::Display); t.RenderText(name, tx, r.y + 11.0f * u, ns, ui::kInk); }
+        { FaceScope f(t, TextRenderer::Body); t.RenderText(place, tx, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
     }
 
-    // The merge ladder at the right edge: every fruit as a dot sized by its tier,
+    // The merge ladder at the right edge: every fruit as its icon sized by its tier,
     // the biggest on top, the held one ringed.
     void RenderLadder() {
         TextRenderer& t = *t_rend;
@@ -1123,14 +1132,14 @@ public:
         const float rMin = FruitManager::getFruitProperties(CHERRY).radius;
         const float rMax = FruitManager::getFruitProperties(WATERMELON).radius;
         const float step = 33.0f * u, pad = 22.0f * u;
-        const float h = step * float(n - 1) + 2.0f * pad, w = 50.0f * u;
+        const float h = step * float(n - 1) + 2.0f * pad, w = 56.0f * u;
         ui::Rect r{Width - m - w, std::max((Height - h) * 0.5f, m + 44.0f * u + 18.0f * u), w, h};
         ui::glazePanel(t, r, u, 1.0f, 16.0f * u);
         const float cx = r.x + w * 0.5f;
         auto at = [&](int i) { return glm::vec2(cx, r.y + pad + step * float(n - 1 - i)); };
         auto radius = [&](int i) {
             float k = (FruitManager::getFruitProperties(Fruit(i)).radius - rMin) / std::max(rMax - rMin, 1e-3f);
-            return glm::mix(5.0f * u, 13.0f * u, std::sqrt(k));
+            return glm::mix(10.0f * u, 16.0f * u, std::sqrt(k));
         };
         for (int i = 0; i + 1 < n; ++i) {   // an up-pointing chevron between neighbours: merge this way
             glm::vec2 g = (at(i) + at(i + 1)) * 0.5f;
@@ -1139,7 +1148,7 @@ public:
         for (int i = 0; i < n; ++i) {
             const bool held = i == int(nextFruit);
             if (held) t.Shape(UiShape::circle(at(i), radius(i) + 4.5f * u).ring(1.8f * u).fill(ui::kInk, 0.95f));
-            DrawFruitBall(at(i), radius(i), i, held ? 1.0f : 0.85f);
+            DrawFruitIcon(at(i), radius(i), i, held ? 1.0f : 0.9f);
         }
     }
 
@@ -1173,13 +1182,12 @@ public:
         }
     }
 
-    // A shaded fruit dot for the HUD: soft shadow, colour gradient, highlight.
-    void DrawFruitBall(glm::vec2 c, float r, int type, float alpha) {
+    // A fruit's icon for the HUD (the Blender render fills its square): soft shadow under it,
+    // then the picture, about 2.3 r wide so a fruit's body is about r in radius.
+    void DrawFruitIcon(glm::vec2 c, float r, int type, float alpha) {
         TextRenderer& t = *t_rend;
-        glm::vec3 col = FruitUiColor(type);
-        t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.12f), r).fill(ui::kShadow, 0.25f * alpha).soft(std::max(2.0f, r * 0.3f)));
-        t.Shape(UiShape::circle(c, r).grad(glm::mix(col, glm::vec3(1.0f), 0.28f), col * 0.85f, alpha));
-        t.Shape(UiShape::circle(c + glm::vec2(-0.32f, -0.36f) * r, r * 0.26f).fill(glm::vec3(1.0f), 0.5f * alpha));
+        t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.25f * alpha).soft(std::max(2.0f, r * 0.3f)));
+        t.Image(fruitIcon[std::clamp(type, 0, int(WATERMELON))], c, r * 2.3f, alpha);
     }
 
     // View, help and pause: three round icon buttons top right. Names and keys are in the tooltips.
@@ -1426,7 +1434,7 @@ public:
             float a = on ? 1.0f : 0.42f;
             t.Shape(UiShape::capsule({screenX(d - obj.radius), c.y}, {screenX(d + obj.radius), c.y}, 1.2f * u)
                         .fill(FruitUiColor(int(obj.fruit)), 0.35f * a));
-            DrawFruitBall(c, r, int(obj.fruit), a);
+            DrawFruitIcon(c, r, int(obj.fruit), a);
             if (on) t.Shape(UiShape::circle(c, r + 1.5f * u).ring(1.6f * u).fill(ui::kCream, 0.9f));
         }
         if (hit.hit) {
@@ -1690,10 +1698,7 @@ public:
         {
             glm::vec2 c(r.x + col * 0.5f, vy + t.CapHeight(vs) * 0.5f);
             if (statBiggest >= 0) {
-                float fr = t.CapHeight(vs) * 0.75f;
-                t.Shape(UiShape::circle(c + glm::vec2(0.0f, 2.0f * u), fr).fill(ui::kShadow, 0.25f * alpha).soft(4.0f * u));
-                t.Shape(UiShape::circle(c, fr).grad(glm::mix(FruitUiColor(statBiggest), glm::vec3(1.0f), 0.25f), FruitUiColor(statBiggest), alpha));
-                t.Shape(UiShape::circle(c + glm::vec2(-0.3f, -0.35f) * fr, fr * 0.28f).fill(glm::vec3(1.0f), 0.55f * alpha));
+                DrawFruitIcon(c, t.CapHeight(vs) * 0.95f, statBiggest, alpha);
             } else {
                 ui::textCentered(t, "-", c.x, vy, vs, ui::kInk, alpha);
             }
