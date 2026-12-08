@@ -244,6 +244,7 @@ public:
         playClock = 0.0f; scoreShown = 0.0f; scorePop = 0.0f; lastCombo = 0;
         fm.initializeFruits();
         nextFruit = fm.getRandomFruit();
+        wheelAngleShown = WheelTargetDeg();
         state.reset();
         homing = false;
         State = GAME_ACTIVE;
@@ -1005,6 +1006,7 @@ public:
     float scoreShown = 0.0f, scorePop = 0.0f, comboShown = 0.0f, homeShown = 0.0f;
     float playClock = 0.0f;           // seconds of play since Reset (starter chips fade out)
     float hudLastTime = -1.0f;
+    float wheelAngleShown = 0.0f;     // degrees of slot 0 on the evolution wheel, eased toward WheelTargetDeg()
     bool howToFromGame = false;    // ? in play opened How to play; Back returns to the game
 
     int HudButtonAt(glm::vec2 p) const {
@@ -1050,7 +1052,7 @@ public:
         RenderHeldTag(aim);
         RenderScoreCard(dt);
         RenderHudButtons(dt);
-        RenderEvolutionWheel();
+        RenderEvolutionWheel(dt);
         RenderDepthStrip(aim);
         RenderSliceDial(dt);
         hudVisible[HudSkip] = false;   // RenderTutorial shows it while the coach is up
@@ -1140,44 +1142,50 @@ public:
         { FaceScope f(t, TextRenderer::Body); t.RenderText(place, tx, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
     }
 
-    // Wheel geometry, shared by the wheel and the w rail that makes room for it.
-    float WheelRadius() const { return 120.0f * UiScale(); }
-    float WheelReserve() const { return HudMargin() + 2.0f * WheelRadius() + 12.0f * UiScale(); }   // from the right edge
+    // The evolution wheel peeks into the bottom-right corner, its centre just past the screen corner. Twelve
+    // equal 30 degree slots: Cherry..Watermelon clockwise, then one empty slot as the break. It turns so the
+    // held fruit sits at 210 degrees (screen angles, +x right, +y down), the next fruit it merges into at
+    // 240, and the bright arrow between them at 225; the neighbours either side peek in at the screen edges.
+    // Icons stay upright, like a Ferris wheel.
+    static constexpr int kWheelSlots = 12;
+    static constexpr float kWheelHeldDeg = 210.0f;
+    float WheelTargetDeg() const { return kWheelHeldDeg - 360.0f / kWheelSlots * int(nextFruit); }   // angle of slot 0
+    float WheelReserve() const { return 175.0f * UiScale(); }   // the wheel's footprint along the bottom edge, from the right edge
 
-    // The evolution wheel in the bottom-right corner, balancing the slice dial: the eleven fruit icons on
-    // a circle, clockwise from Cherry just right of 12 o'clock to Watermelon just left of it, the held one
-    // ringed. An icon's radius is 9.5u..20u by sqrt of the fruit's radius (the eye reads area, mass goes as
-    // radius cubed), and the angle between neighbours is the chord that leaves a fixed gap between them, so
-    // nothing overlaps; the break at 12 o'clock is wherever the circle has room left. Chevrons clockwise
-    // sit mid-gap, none after Watermelon.
-    void RenderEvolutionWheel() {
+    void RenderEvolutionWheel(float dt) {
         TextRenderer& t = *t_rend;
-        const float u = UiScale(), m = HudMargin();
+        const float u = UiScale();
         const int n = int(WATERMELON) + 1;
-        const float R = WheelRadius(), orbit = 90.0f * u, gap = 15.0f * u, ring = 3.4f * u, ringW = 1.6f * u;   // ring outer edge 4.2u < the chevron's 5u from an icon edge
+        const float outerR = 186.0f * u, orbit = 148.0f * u, innerR = 106.0f * u, ring = 3.4f * u, ringW = 1.6f * u;
         const float rC = FruitManager::getFruitProperties(CHERRY).radius, rW = FruitManager::getFruitProperties(WATERMELON).radius;
-        std::vector<float> rad(n), ang(n);
-        for (int i = 0; i < n; ++i)
-            rad[i] = u * glm::mix(9.5f, 20.0f, std::sqrt((FruitManager::getFruitProperties(Fruit(i)).radius - rC) / (rW - rC)));
-        float span = 0.0f;
-        for (int i = 0; i + 1 < n; ++i) span += 2.0f * std::asin((rad[i] + rad[i + 1] + gap) / (2.0f * orbit));
-        ang[0] = (6.2832f - span) * 0.5f;   // clockwise from 12 o'clock; Watermelon ends as far short of 12
-        for (int i = 0; i + 1 < n; ++i) ang[i + 1] = ang[i] + 2.0f * std::asin((rad[i] + rad[i + 1] + gap) / (2.0f * orbit));
-        const glm::vec2 c(Width - m - R, Height - m - R);
-        auto on = [&](float a, float r) { return c + glm::vec2(std::sin(a), -std::cos(a)) * r; };
-        t.Shape(UiShape::circle(c + glm::vec2(0.0f, 5.0f * u), R).fill(ui::kShadow, 0.35f).soft(14.0f * u));
-        t.Shape(UiShape::circle(c, R).fill(ui::kGlaze2, 0.75f));
-        t.Shape(UiShape::circle(c, R).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.38f));
+        float diff = std::fmod(WheelTargetDeg() - wheelAngleShown, 360.0f);   // shortest way round
+        if (diff > 180.0f) diff -= 360.0f;
+        if (diff < -180.0f) diff += 360.0f;
+        ui::approach(wheelAngleShown, wheelAngleShown + diff, dt, 11.0f);
+        const glm::vec2 c(Width + 14.0f * u, Height + 14.0f * u);
+        auto on = [&](float deg, float r) { const float a = glm::radians(deg); return c + glm::vec2(std::cos(a), std::sin(a)) * r; };
+        auto slotDeg = [&](int i) { return wheelAngleShown + 360.0f / kWheelSlots * i; };
+        t.Shape(UiShape::circle(c + glm::vec2(-3.0f * u, -5.0f * u), outerR).fill(ui::kShadow, 0.35f).soft(14.0f * u));
+        t.Shape(UiShape::circle(c, outerR).fill(ui::kGlaze2, 0.75f));
+        t.Shape(UiShape::circle(c, innerR).fill(ui::kGlaze, 0.9f));   // the hub, so the ring reads as a dial
+        t.Shape(UiShape::circle(c, innerR).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.3f));
+        t.Shape(UiShape::circle(c, outerR).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.38f));
         for (int i = 0; i + 1 < n; ++i) {   // a tangent chevron mid-gap: merge this way
-            const float a = ang[i] + (rad[i] + gap * 0.5f) / orbit;
-            const glm::vec2 p = on(a, orbit), tan(std::cos(a), std::sin(a)), rad2(std::sin(a), -std::cos(a));
-            t.Shape(UiShape::tri(p + tan * 2.5f * u, p - tan * 2.5f * u + rad2 * 3.0f * u, p - tan * 2.5f * u - rad2 * 3.0f * u).fill(ui::kClay, 0.9f));
+            const float a = glm::radians(slotDeg(i) + 180.0f / kWheelSlots);
+            const glm::vec2 p = on(slotDeg(i) + 180.0f / kWheelSlots, orbit), tan(-std::sin(a), std::cos(a)), nrm(std::cos(a), std::sin(a));
+            const bool next = i == int(nextFruit);   // the merge the held fruit makes: bigger, bright
+            const float L = (next ? 6.0f : 3.0f) * u, Wd = (next ? 7.0f : 3.5f) * u;
+            t.Shape(UiShape::tri(p + tan * L, p - tan * L + nrm * Wd, p - tan * L - nrm * Wd).fill(next ? ui::kEdge : ui::kClay, next ? 1.0f : 0.8f));
         }
         for (int i = 0; i < n; ++i) {
             const bool held = i == int(nextFruit);
-            const glm::vec2 p = on(ang[i], orbit);
-            if (held) t.Shape(UiShape::circle(p, rad[i] + ring).ring(ringW).fill(ui::kCream, 0.95f));
-            DrawFruitIcon(p, rad[i], i, held ? 1.0f : 0.92f);
+            const float r = u * glm::mix(11.0f, 23.0f, std::sqrt((FruitManager::getFruitProperties(Fruit(i)).radius - rC) / (rW - rC)));
+            const glm::vec2 p = on(slotDeg(i), orbit);
+            if (held) {
+                t.Shape(UiShape::circle(p, r + ring).fill(ui::kEdge, 0.35f).soft(6.0f * u));
+                t.Shape(UiShape::circle(p, r + ring).ring(ringW).fill(ui::kCream, 0.95f));
+            }
+            DrawFruitIcon(p, r, i, held || i == int(nextFruit) + 1 ? 1.0f : 0.9f);
         }
     }
 
@@ -1211,9 +1219,9 @@ public:
         }
     }
 
-    // A fruit's icon for the HUD: soft shadow under it, then the picture. The authored art fills about 78% of its
+    // A fruit's icon for the HUD: soft shadow under it, then the picture. The authored art fills about 80% of its
     // square (measured over the eleven icons), so the square is kIconSpan * r wide for an icon of radius r.
-    static constexpr float kIconSpan = 2.56f;
+    static constexpr float kIconSpan = 2.5f;
     void DrawFruitIcon(glm::vec2 c, float r, int type, float alpha) {
         TextRenderer& t = *t_rend;
         t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.16f * alpha).soft(std::max(2.0f, r * 0.3f)));
