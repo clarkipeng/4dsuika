@@ -77,7 +77,7 @@ public:
     TextRenderer    *t_rend = nullptr;
     Shader          *text_shader = nullptr;
     Shader          *shape_shader = nullptr;
-    unsigned int    fruitIcon[int(WATERMELON) + 1] = {};   // 2D low-poly renders, tools/fruit_icons.py
+    unsigned int    fruitIcon[int(WATERMELON) + 1] = {};   // authored art, resources/icons
 
     PhysicSolver *physics_solver;
     tp::ThreadPool *thread_pool;
@@ -995,7 +995,7 @@ public:
 
     // ------------------------------------------------------------------ HUD
     // HUD (docs/ui.md): the score card top left, three icon buttons top right
-    // with the merge ladder below them, the held fruit's tag beside the drop line,
+    // with the evolution wheel in the bottom-right corner, the held fruit's tag beside the drop line,
     // the w rail under the bowl and the slice dial in the bottom-left corner.
     // Debug read-outs and the axis gizmo only with F3.
     enum HudId { HudNone = -1, HudView = 0, HudHelp, HudPause, HudHome, HudSkip, kHudButtons };
@@ -1050,7 +1050,7 @@ public:
         RenderHeldTag(aim);
         RenderScoreCard(dt);
         RenderHudButtons(dt);
-        RenderLadder();
+        RenderEvolutionWheel();
         RenderDepthStrip(aim);
         RenderSliceDial(dt);
         hudVisible[HudSkip] = false;   // RenderTutorial shows it while the coach is up
@@ -1140,36 +1140,44 @@ public:
         { FaceScope f(t, TextRenderer::Body); t.RenderText(place, tx, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
     }
 
-    // The merge ladder at the right edge: every fruit as its icon, the biggest on top, the held one ringed.
-    // An icon's body radius is sqrt(fruit radius) in units of the cherry's: the eye reads area, mass goes
-    // as radius cubed, so mass^(1/6) keeps every tier visibly bigger (watermelon about 2.5 x cherry, not 6 x).
-    // Centres are spaced r_i + r_(i+1) + a gap, so neither the held ring nor a chevron can touch a neighbour.
-    void RenderLadder() {
+    // Wheel geometry, shared by the wheel and the w rail that makes room for it.
+    float WheelRadius() const { return 120.0f * UiScale(); }
+    float WheelReserve() const { return HudMargin() + 2.0f * WheelRadius() + 12.0f * UiScale(); }   // from the right edge
+
+    // The evolution wheel in the bottom-right corner, balancing the slice dial: the eleven fruit icons on
+    // a circle, clockwise from Cherry just right of 12 o'clock to Watermelon just left of it, the held one
+    // ringed. An icon's radius is 9.5u..20u by sqrt of the fruit's radius (the eye reads area, mass goes as
+    // radius cubed), and the angle between neighbours is the chord that leaves a fixed gap between them, so
+    // nothing overlaps; the break at 12 o'clock is wherever the circle has room left. Chevrons clockwise
+    // sit mid-gap, none after Watermelon.
+    void RenderEvolutionWheel() {
         TextRenderer& t = *t_rend;
         const float u = UiScale(), m = HudMargin();
         const int n = int(WATERMELON) + 1;
-        const float rCherry = FruitManager::getFruitProperties(CHERRY).radius;
-        const float gap = 26.0f * u, pad = 18.0f * u, ring = 3.4f * u, ringW = 1.6f * u;   // ring outer edge 4.2u < the chevron's 10.5u from an icon edge
-        std::vector<float> rad(n), cy(n);
-        for (int i = 0; i < n; ++i) rad[i] = 8.0f * u * std::sqrt(FruitManager::getFruitProperties(Fruit(i)).radius / rCherry);
-        float y = pad;   // from the top: the biggest fruit first
-        for (int i = n - 1; i >= 0; --i) {
-            cy[i] = y + rad[i];
-            y += 2.0f * rad[i] + (i > 0 ? gap : 0.0f);
-        }
-        const float h = y + pad, w = 2.0f * rad[n - 1] + 20.0f * u;
-        ui::Rect r{Width - m - w, std::max((Height - h) * 0.5f, m + 44.0f * u + 18.0f * u), w, h};
-        ui::glazePanel(t, r, u, 1.0f, 16.0f * u);
-        const float cx = r.x + w * 0.5f;
-        auto at = [&](int i) { return glm::vec2(cx, r.y + cy[i]); };
-        for (int i = 0; i + 1 < n; ++i) {   // an up-pointing chevron mid-gap between neighbours: merge this way
-            const float gy = r.y + cy[i] - rad[i] - gap * 0.5f;
-            t.Shape(UiShape::tri({cx - 3.0f * u, gy + 2.0f * u}, {cx + 3.0f * u, gy + 2.0f * u}, {cx, gy - 2.5f * u}).fill(ui::kClay, 0.8f));
+        const float R = WheelRadius(), orbit = 90.0f * u, gap = 15.0f * u, ring = 3.4f * u, ringW = 1.6f * u;   // ring outer edge 4.2u < the chevron's 5u from an icon edge
+        const float rC = FruitManager::getFruitProperties(CHERRY).radius, rW = FruitManager::getFruitProperties(WATERMELON).radius;
+        std::vector<float> rad(n), ang(n);
+        for (int i = 0; i < n; ++i)
+            rad[i] = u * glm::mix(9.5f, 20.0f, std::sqrt((FruitManager::getFruitProperties(Fruit(i)).radius - rC) / (rW - rC)));
+        float span = 0.0f;
+        for (int i = 0; i + 1 < n; ++i) span += 2.0f * std::asin((rad[i] + rad[i + 1] + gap) / (2.0f * orbit));
+        ang[0] = (6.2832f - span) * 0.5f;   // clockwise from 12 o'clock; Watermelon ends as far short of 12
+        for (int i = 0; i + 1 < n; ++i) ang[i + 1] = ang[i] + 2.0f * std::asin((rad[i] + rad[i + 1] + gap) / (2.0f * orbit));
+        const glm::vec2 c(Width - m - R, Height - m - R);
+        auto on = [&](float a, float r) { return c + glm::vec2(std::sin(a), -std::cos(a)) * r; };
+        t.Shape(UiShape::circle(c + glm::vec2(0.0f, 5.0f * u), R).fill(ui::kShadow, 0.35f).soft(14.0f * u));
+        t.Shape(UiShape::circle(c, R).fill(ui::kGlaze2, 0.75f));
+        t.Shape(UiShape::circle(c, R).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.38f));
+        for (int i = 0; i + 1 < n; ++i) {   // a tangent chevron mid-gap: merge this way
+            const float a = ang[i] + (rad[i] + gap * 0.5f) / orbit;
+            const glm::vec2 p = on(a, orbit), tan(std::cos(a), std::sin(a)), rad2(std::sin(a), -std::cos(a));
+            t.Shape(UiShape::tri(p + tan * 2.5f * u, p - tan * 2.5f * u + rad2 * 3.0f * u, p - tan * 2.5f * u - rad2 * 3.0f * u).fill(ui::kClay, 0.9f));
         }
         for (int i = 0; i < n; ++i) {
             const bool held = i == int(nextFruit);
-            if (held) t.Shape(UiShape::circle(at(i), rad[i] + ring).ring(ringW).fill(ui::kInk, 0.95f));
-            DrawFruitIcon(at(i), rad[i], i, held ? 1.0f : 0.9f);
+            const glm::vec2 p = on(ang[i], orbit);
+            if (held) t.Shape(UiShape::circle(p, rad[i] + ring).ring(ringW).fill(ui::kCream, 0.95f));
+            DrawFruitIcon(p, rad[i], i, held ? 1.0f : 0.92f);
         }
     }
 
@@ -1203,9 +1211,9 @@ public:
         }
     }
 
-    // A fruit's icon for the HUD: soft shadow under it, then the picture. The 2D art is framed on
-    // the fruit's body (tools/fruit_icons.py SPAN), so the square is kIconSpan * r wide for a body of radius r.
-    static constexpr float kIconSpan = 3.75f;
+    // A fruit's icon for the HUD: soft shadow under it, then the picture. The authored art fills about 78% of its
+    // square (measured over the eleven icons), so the square is kIconSpan * r wide for an icon of radius r.
+    static constexpr float kIconSpan = 2.56f;
     void DrawFruitIcon(glm::vec2 c, float r, int type, float alpha) {
         TextRenderer& t = *t_rend;
         t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.16f * alpha).soft(std::max(2.0f, r * 0.3f)));
@@ -1395,8 +1403,9 @@ public:
         const float u = UiScale(), m = HudMargin();
         const float h = DepthStripHeight();
         const float left = m + h + 12.0f * u + 100.0f * u + 12.0f * u;   // after the slice dial and its Home pill
-        const float w = std::min(0.78f * Height, Width - left - m);
-        const float x = std::max((Width - w) * 0.5f, left);
+        const float right = WheelReserve();   // the evolution wheel in the opposite corner
+        const float w = std::min(0.78f * Height, Width - left - right);
+        const float x = std::clamp((Width - w) * 0.5f, left, std::max(left, Width - right - w));
         const float y = Height - h - m;
         const float pad = std::min(54.0f * u, w * 0.12f);
         auto screenX = [&](float d) { return x + w * 0.5f + d / span * (w * 0.5f - pad); };
