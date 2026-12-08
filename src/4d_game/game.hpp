@@ -1134,38 +1134,42 @@ public:
         const float icon = 40.0f * u, w = std::max(nameW, placeW) + 32.0f * u + icon + 6.0f * u, h = 62.0f * u;
         ui::Rect r{std::clamp(c.x + glm::length(edge - c) + 18.0f * u, m, Width - m - 70.0f * u - w), std::max(c.y - h * 0.5f, m), w, h};
         ui::glazePanel(t, r, u, 1.0f, 14.0f * u);
-        DrawFruitIcon({r.x + 12.0f * u + icon * 0.5f, r.y + h * 0.5f}, icon * 0.43f, int(nextFruit), 1.0f);
+        DrawFruitIcon({r.x + 12.0f * u + icon * 0.5f, r.y + h * 0.5f}, icon * 0.4f, int(nextFruit), 1.0f);
         const float tx = r.x + 16.0f * u + icon + 6.0f * u;
         { FaceScope f(t, TextRenderer::Display); t.RenderText(name, tx, r.y + 11.0f * u, ns, ui::kInk); }
         { FaceScope f(t, TextRenderer::Body); t.RenderText(place, tx, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
     }
 
-    // The merge ladder at the right edge: every fruit as its icon sized by its tier,
-    // the biggest on top, the held one ringed.
+    // The merge ladder at the right edge: every fruit as its icon, the biggest on top, the held one ringed.
+    // An icon's body radius is sqrt(fruit radius) in units of the cherry's: the eye reads area, mass goes
+    // as radius cubed, so mass^(1/6) keeps every tier visibly bigger (watermelon about 2.5 x cherry, not 6 x).
+    // Centres are spaced r_i + r_(i+1) + a gap, so neither the held ring nor a chevron can touch a neighbour.
     void RenderLadder() {
         TextRenderer& t = *t_rend;
         const float u = UiScale(), m = HudMargin();
         const int n = int(WATERMELON) + 1;
-        const float rMin = FruitManager::getFruitProperties(CHERRY).radius;
-        const float rMax = FruitManager::getFruitProperties(WATERMELON).radius;
-        const float step = 33.0f * u, pad = 22.0f * u;
-        const float h = step * float(n - 1) + 2.0f * pad, w = 56.0f * u;
+        const float rCherry = FruitManager::getFruitProperties(CHERRY).radius;
+        const float gap = 20.0f * u, pad = 18.0f * u, ring = 3.4f * u, ringW = 1.6f * u;   // ring outer edge 4.2u < the chevron's 7.5u from an icon edge
+        std::vector<float> rad(n), cy(n);
+        for (int i = 0; i < n; ++i) rad[i] = 8.0f * u * std::sqrt(FruitManager::getFruitProperties(Fruit(i)).radius / rCherry);
+        float y = pad;   // from the top: the biggest fruit first
+        for (int i = n - 1; i >= 0; --i) {
+            cy[i] = y + rad[i];
+            y += 2.0f * rad[i] + (i > 0 ? gap : 0.0f);
+        }
+        const float h = y + pad, w = 2.0f * rad[n - 1] + 20.0f * u;
         ui::Rect r{Width - m - w, std::max((Height - h) * 0.5f, m + 44.0f * u + 18.0f * u), w, h};
         ui::glazePanel(t, r, u, 1.0f, 16.0f * u);
         const float cx = r.x + w * 0.5f;
-        auto at = [&](int i) { return glm::vec2(cx, r.y + pad + step * float(n - 1 - i)); };
-        auto radius = [&](int i) {
-            float k = (FruitManager::getFruitProperties(Fruit(i)).radius - rMin) / std::max(rMax - rMin, 1e-3f);
-            return glm::mix(10.0f * u, 16.0f * u, std::sqrt(k));
-        };
-        for (int i = 0; i + 1 < n; ++i) {   // an up-pointing chevron between neighbours: merge this way
-            glm::vec2 g = (at(i) + at(i + 1)) * 0.5f;
-            t.Shape(UiShape::tri({g.x - 3.0f * u, g.y + 2.0f * u}, {g.x + 3.0f * u, g.y + 2.0f * u}, {g.x, g.y - 2.5f * u}).fill(ui::kClay, 0.8f));
+        auto at = [&](int i) { return glm::vec2(cx, r.y + cy[i]); };
+        for (int i = 0; i + 1 < n; ++i) {   // an up-pointing chevron mid-gap between neighbours: merge this way
+            const float gy = r.y + cy[i] - rad[i] - gap * 0.5f;
+            t.Shape(UiShape::tri({cx - 3.0f * u, gy + 2.0f * u}, {cx + 3.0f * u, gy + 2.0f * u}, {cx, gy - 2.5f * u}).fill(ui::kClay, 0.8f));
         }
         for (int i = 0; i < n; ++i) {
             const bool held = i == int(nextFruit);
-            if (held) t.Shape(UiShape::circle(at(i), radius(i) + 4.5f * u).ring(1.8f * u).fill(ui::kInk, 0.95f));
-            DrawFruitIcon(at(i), radius(i), i, held ? 1.0f : 0.9f);
+            if (held) t.Shape(UiShape::circle(at(i), rad[i] + ring).ring(ringW).fill(ui::kInk, 0.95f));
+            DrawFruitIcon(at(i), rad[i], i, held ? 1.0f : 0.9f);
         }
     }
 
@@ -1199,12 +1203,13 @@ public:
         }
     }
 
-    // A fruit's icon for the HUD (the Blender render fills its square): soft shadow under it,
-    // then the picture, about 2.3 r wide so a fruit's body is about r in radius.
+    // A fruit's icon for the HUD: soft shadow under it, then the picture. The Blender render is framed on
+    // the fruit's body (tools/fruit_icons.py SPAN), so the square is kIconSpan * r wide for a body of radius r.
+    static constexpr float kIconSpan = 3.0f;
     void DrawFruitIcon(glm::vec2 c, float r, int type, float alpha) {
         TextRenderer& t = *t_rend;
         t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.25f * alpha).soft(std::max(2.0f, r * 0.3f)));
-        t.Image(fruitIcon[std::clamp(type, 0, int(WATERMELON))], c, r * 2.3f, alpha);
+        t.Image(fruitIcon[std::clamp(type, 0, int(WATERMELON))], c, r * kIconSpan, alpha);
     }
 
     // View, help and pause: three round icon buttons top right. Names and keys are in the tooltips.
