@@ -77,7 +77,7 @@ public:
     TextRenderer    *t_rend = nullptr;
     Shader          *text_shader = nullptr;
     Shader          *shape_shader = nullptr;
-    unsigned int    fruitIcon[int(WATERMELON) + 1] = {};   // Blender renders, tools/fruit_icons.py
+    unsigned int    fruitIcon[int(WATERMELON) + 1] = {};   // 2D low-poly renders, tools/fruit_icons.py
 
     PhysicSolver *physics_solver;
     tp::ThreadPool *thread_pool;
@@ -1149,7 +1149,7 @@ public:
         const float u = UiScale(), m = HudMargin();
         const int n = int(WATERMELON) + 1;
         const float rCherry = FruitManager::getFruitProperties(CHERRY).radius;
-        const float gap = 20.0f * u, pad = 18.0f * u, ring = 3.4f * u, ringW = 1.6f * u;   // ring outer edge 4.2u < the chevron's 7.5u from an icon edge
+        const float gap = 26.0f * u, pad = 18.0f * u, ring = 3.4f * u, ringW = 1.6f * u;   // ring outer edge 4.2u < the chevron's 10.5u from an icon edge
         std::vector<float> rad(n), cy(n);
         for (int i = 0; i < n; ++i) rad[i] = 8.0f * u * std::sqrt(FruitManager::getFruitProperties(Fruit(i)).radius / rCherry);
         float y = pad;   // from the top: the biggest fruit first
@@ -1203,12 +1203,12 @@ public:
         }
     }
 
-    // A fruit's icon for the HUD: soft shadow under it, then the picture. The Blender render is framed on
+    // A fruit's icon for the HUD: soft shadow under it, then the picture. The 2D art is framed on
     // the fruit's body (tools/fruit_icons.py SPAN), so the square is kIconSpan * r wide for a body of radius r.
-    static constexpr float kIconSpan = 3.0f;
+    static constexpr float kIconSpan = 3.75f;
     void DrawFruitIcon(glm::vec2 c, float r, int type, float alpha) {
         TextRenderer& t = *t_rend;
-        t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.25f * alpha).soft(std::max(2.0f, r * 0.3f)));
+        t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.16f * alpha).soft(std::max(2.0f, r * 0.3f)));
         t.Image(fruitIcon[std::clamp(type, 0, int(WATERMELON))], c, r * kIconSpan, alpha);
     }
 
