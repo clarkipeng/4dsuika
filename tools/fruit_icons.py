@@ -321,15 +321,18 @@ def melon():
 def watermelon():
     a = Art()
     dark, bright = (0.07, 0.3, 0.14), (0.32, 0.68, 0.25)
-    n = 12
-    O = blob(0, 0, 1.05, 1.0, n, rot=90)
-    # stripe edges run from the centre out through a kinked midpoint, kinked the other way on the next edge
-    edge = lambda k: [(0.0, 0.0), ((0.55 * math.cos(math.radians(90) + TAU * k / n + 0.28 * (-1) ** k)), 0.55 * math.sin(math.radians(90) + TAU * k / n + 0.28 * (-1) ** k)), O[k]]
-    for k in range(n):
-        e1, e2 = edge(k), edge(k + 1 if k + 1 < n else 0)
-        poly = e1 + [O[(k + 1) % n]] + e2[1:][::-1] if False else e1 + e2[::-1][:-1]
-        ct = ((O[k][0] + O[(k + 1) % n][0]) / 2, (O[k][1] + O[(k + 1) % n][1]) / 2)
-        a.poly(poly, tone(dark if k % 2 == 0 else bright, facing(ct)), True)
+    body = blob(0, 0, 1.05, 1.0, 12, rot=90)
+    a.gem(body, (-0.1, 0.05), bright, (0, 0), 0.55)
+    steps = 12   # five meridian stripes, each a band of jagged quads that follows the body's curve
+    for x0 in (-0.82, -0.41, 0.0, 0.41, 0.82):
+        ys = [-1.2 + 2.4 * i / steps for i in range(steps + 1)]
+        mid = lambda y: x0 * math.sqrt(max(1 - min(y * y, 0.96), 0.04))
+        wid = lambda i: 0.075 + 0.04 * (-1) ** i
+        for i in range(steps):
+            q = [(mid(ys[i]) - wid(i), ys[i]), (mid(ys[i + 1]) - wid(i + 1), ys[i + 1]),
+                 (mid(ys[i + 1]) + wid(i + 1), ys[i + 1]), (mid(ys[i]) + wid(i), ys[i])]
+            ct = (mid(ys[i]), (ys[i] + ys[i + 1]) / 2)
+            a.poly(q, tone(dark, facing(ct)), False, body)
     a.stroke([(0.0, 0.98), (0.04, 1.22)], 0.14, STEM)
     return a
 
