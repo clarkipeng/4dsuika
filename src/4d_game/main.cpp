@@ -103,6 +103,7 @@ Game game(SCREEN_WIDTH, SCREEN_HEIGHT);
 //   --capture-ranges a-b,c-d  with --record: write frames only inside these recording-time ranges (consecutive numbering)
 //   --no-fx                no merge bursts, combo or danger (Settings > Effects)
 //   --no-glow              no same-kind glow (Settings > Merge glow)
+//   --outline              cream outline round the held fruit and its landing ghost (off by default; Settings > Outline)
 //   --slice-rings          depth bands and hint dots on (off by default; Settings > Slice rings)
 //   --lane-snap            drops snap to whole w lanes (L in game)
 //   --cursor x,y           mouse position in pixels (for the drop preview)
@@ -152,6 +153,7 @@ struct Options {
     bool laneSnap = false;
     bool noGlow = false;
     bool sliceRings = false;
+    bool outline = false;
     float bgSoft = -1.0f;
     float targetY = Camera4D::kDefaultTargetY;
     bool noUi = false, logEvents = false, noCapture = false;
@@ -222,6 +224,7 @@ static Options parseOptions(int argc, char* argv[]) {
         else if (a == "--perf") o.perf = true;
         else if (a == "--lane-snap") o.laneSnap = true;
         else if (a == "--slice-rings") o.sliceRings = true;
+        else if (a == "--outline") o.outline = true;
         else if (a == "--no-glow") o.noGlow = true;
         else if (a == "--target-y") o.targetY = float(std::atof(next().c_str()));
         else if (a == "--bg-soft") o.bgSoft = float(std::atof(next().c_str()));
@@ -859,6 +862,7 @@ static int runHeadless(GLFWwindow* window, const Options& o) {
     game.laneSnap = o.laneSnap;
     game.renderer.sameKindGlow = !o.noGlow;
     game.renderer.sliceRings = o.sliceRings;
+    game.renderer.outline = o.outline;
     if (o.bgSoft >= 0.0f) game.renderer.bgSoft = std::min(o.bgSoft, 1.0f);
     game.effectsOn = !o.noFx;
     game.hideUI = o.noUi;
