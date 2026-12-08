@@ -1048,7 +1048,7 @@ public:
         playClock += dt;
         RenderDropGuide(aim);
         RenderEffectsUI();
-        RenderRingTags();
+        RenderRingTags(aim);
         RenderScoreCard(dt);
         RenderHudButtons(dt);
         RenderEvolutionWheel(dt);
@@ -1165,8 +1165,10 @@ public:
     }
 
     // "+0.3" style tags on the dotted rings of the nearest fruit just off the slice:
-    // how far off in w, and on which side.
-    void RenderRingTags() {
+    // how far off in w, and on which side. A tag sits at the first of four spots round its
+    // ring (upper right first) that overlaps no earlier tag and neither drop ghost (the
+    // held fruit in the air and where it lands); with none free the tag is not drawn.
+    void RenderRingTags(const Hit4& aim) {
         if (renderer.viewMode == ViewMode::Eye || !FourDUnlocked()) return;
         TextRenderer& t = *t_rend;
         const float u = UiScale();
@@ -1180,6 +1182,27 @@ public:
             if (gap > 0.0f && gap < 1.0f) tags.push_back({gap, off, o.position - normal * off, o.radius});
         }
         std::sort(tags.begin(), tags.end(), [](const Tag& a, const Tag& b) { return a.gap < b.gap; });
+        struct Disc { glm::vec2 c; float r; };
+        std::vector<Disc> ghosts;
+        if (aim.hit) {
+            const glm::vec4 spawn = DropCenter(aim);
+            const float radius = FruitManager::getFruitProperties(nextFruit).radius;
+            glm::vec4 land;
+            for (const glm::vec4& g : {spawn, LandingPoint(spawn, radius, land) ? land : spawn}) {
+                glm::vec2 c, e;
+                if (ProjectPx(g, c) && ProjectPx(g + state.cam.basis()[0] * radius, e)) ghosts.push_back({c, glm::length(e - c)});
+            }
+        }
+        std::vector<ui::Rect> placed;
+        auto clear = [&](const ui::Rect& r) {
+            for (const ui::Rect& o : placed)
+                if (r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h) return false;
+            for (const Disc& g : ghosts) {   // the rect's nearest point to the ghost's centre
+                const glm::vec2 n(std::clamp(g.c.x, r.x, r.x + r.w), std::clamp(g.c.y, r.y, r.y + r.h));
+                if (glm::length(n - g.c) < g.r) return false;
+            }
+            return true;
+        };
         FaceScope f(t, TextRenderer::Display);
         for (size_t i = 0; i < std::min<size_t>(tags.size(), 3); ++i) {
             glm::vec2 c, e;
@@ -1188,9 +1211,15 @@ public:
             snprintf(buf, sizeof buf, "%+.1f", tags[i].off);
             const float s = 0.5f * u, w = t.GetTextWidth(buf, s) + 16.0f * u, h = 24.0f * u;
             const float rp = glm::length(e - c) * 0.7071f;
-            const glm::vec2 p(c.x + rp, c.y - rp - h * 0.5f);
-            t.Shape(UiShape::rect(p.x, p.y, w, h, h * 0.5f).fill(ui::kShadow, 0.85f));
-            t.RenderText(buf, p.x + 8.0f * u, p.y + (h - t.CapHeight(s)) * 0.5f, s, DepthUiColor(tags[i].off));
+            for (const glm::vec2 corner : {glm::vec2(1, -1), glm::vec2(-1, -1), glm::vec2(1, 1), glm::vec2(-1, 1)}) {
+                const glm::vec2 p(c.x + corner.x * rp - (corner.x < 0 ? w : 0.0f), c.y + corner.y * rp - h * 0.5f);
+                const ui::Rect r{p.x, p.y, w, h};
+                if (!clear(r)) continue;
+                placed.push_back(r);
+                t.Shape(UiShape::rect(p.x, p.y, w, h, h * 0.5f).fill(ui::kShadow, 0.85f));
+                t.RenderText(buf, p.x + 8.0f * u, p.y + (h - t.CapHeight(s)) * 0.5f, s, DepthUiColor(tags[i].off));
+                break;
+            }
         }
     }
 

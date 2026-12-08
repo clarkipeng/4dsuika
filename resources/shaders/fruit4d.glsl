@@ -46,6 +46,7 @@ float sdEllipsoid3(vec3 p, vec3 r) {
 // `thick` along `nrm` (made orthogonal to dir here). Its slices are leaf-shaped
 // ovals whose size and tilt change as the slice turns.
 float sdBlade(vec4 q, vec4 base, vec4 dir, vec4 nrm, float len, float wid, float thick) {
+    dir = normalize(vec4(dir.xyz, 0.0));   // in the slice: the cut then always runs from base to tip
     nrm = normalize(nrm - dir * dot(nrm, dir));
     vec4 v = q - base - dir * len;
     float a = dot(v, dir);
@@ -54,13 +55,12 @@ float sdBlade(vec4 q, vec4 base, vec4 dir, vec4 nrm, float len, float wid, float
     return sdEllipsoid3(vec3(a, c, b), vec3(len, wid, thick));
 }
 
-// The six axis directions of the 3-space orthogonal to y (x, z, w and their
-// negatives): crowns and calyxes spread along them, so a turn in w swaps which
-// sepals the slice shows.
+// Six directions 60 degrees apart round the y axis in the (x, z) plane of the part
+// frame (the slice's, see attachFor): crowns and calyxes spread along them, so every
+// sepal lies in the slice and is cut through its middle, never as a lone dot or sliver.
 vec4 ringDir(int i) {
-    float s = (i & 1) == 0 ? 1.0 : -1.0;
-    int k = i / 2;
-    return k == 0 ? vec4(s, 0.0, 0.0, 0.0) : k == 1 ? vec4(0.0, 0.0, s, 0.0) : vec4(0.0, 0.0, 0.0, s);
+    float a = 1.0471976 * float(i);
+    return vec4(cos(a), 0.0, sin(a), 0.0);
 }
 
 // 4D cellular pattern: distance from q to the jittered point of its own cell
@@ -246,8 +246,8 @@ vec2 fruitShape(vec4 q, float type, bool parts, Attach at) {
         r = vec2(d * 0.8, FRUIT_SKIN);
         float c = 1e5;
         for (int i = 0; i < 6; i++) {
-            vec4 dir = normalize(ringDir(i) + up * 0.12);
-            c = min(c, sdBlade(qs, vec4(0.0, 0.72, 0.0, 0.0), dir, up, 0.38, 0.24, 0.04));
+            vec4 dir = normalize(ringDir(i) - up * 0.3);   // lies along the shoulder, tip just clear of it
+            c = min(c, sdBlade(qs, vec4(0.0, 0.8, 0.0, 0.0), dir, up, 0.38, 0.24, 0.045));
         }
         r = fruitPart(r, sec, c, FRUIT_CROWN);
         r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 0.95, 0.0, 0.0), 0.08, 0.07), FRUIT_STEM);
