@@ -1747,6 +1747,10 @@ public:
         items.push_back(MenuItem::choice("Same-fruit glow", [=] { return onOff(renderer.sameKindGlow); },
             [this](int) { renderer.sameKindGlow = !renderer.sameKindGlow; }));
         items.push_back(MenuItem::header("4D"));
+        items.push_back(MenuItem::choice("Slice rings", [=] { return onOff(renderer.sliceRings); },
+            [this](int) { renderer.sliceRings = !renderer.sliceRings; }));
+        items.push_back(MenuItem::choice("Outline", [=] { return onOff(renderer.outline); },
+            [this](int) { renderer.outline = !renderer.outline; }));
         items.push_back(MenuItem::choice("View", [this] { return ViewLabel(); }, [this](int d) { CycleViewMode(d); }));
         items.push_back(MenuItem::choice("W track", [=] { return onOff(showDepthStrip); }, [this](int) { showDepthStrip = !showDepthStrip; }));
         items.push_back(MenuItem::choice("Snap drops to w lanes", [=] { return onOff(laneSnap); }, [this](int) { laneSnap = !laneSnap; }));
@@ -1793,15 +1797,19 @@ public:
             MenuItem::info("G", "cycle quality"),
             MenuItem::info("F3", "debug info").sameRow(),
             MenuItem::header("What you see"),
-            MenuItem::info("", "solid outline: your next fruit").withSwatch(1),
-            MenuItem::info("", "dots: a fruit just off your slice").withSwatch(2).sameRow(),
-            MenuItem::info("", "band: a fruit your slice cuts").withSwatch(3),
-            MenuItem::info("", "band colour: -w, on slice, +w").withSwatch(4).sameRow(),
+            MenuItem::info("", renderer.outline ? "solid outline: your next fruit" : "ghost: your next fruit").withSwatch(renderer.outline ? 1 : 5),
         };
+        if (renderer.sliceRings) {
+            keys.push_back(MenuItem::info("", "dots: a fruit just off your slice").withSwatch(2).sameRow());
+            keys.push_back(MenuItem::info("", "band: a fruit your slice cuts").withSwatch(3));
+            keys.push_back(MenuItem::info("", "band colour: -w, on slice, +w").withSwatch(4).sameRow());
+        } else {
+            keys.push_back(MenuItem::info("", "Settings > Slice rings: depth bands and dots").sameRow());
+        }
         if (!touchUI) return keys;
         // A portrait phone has room for one column and no keyboard: show only
         // the touch gestures and the legend.
-        if (Width < Height) keys.erase(keys.begin(), keys.end() - 5);
+        if (Width < Height) keys.erase(keys.begin(), keys.end() - (renderer.sliceRings ? 5 : 3));
         keys.insert(keys.begin(), touch.begin(), touch.end());
         return keys;
     }

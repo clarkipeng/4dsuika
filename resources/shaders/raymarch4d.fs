@@ -53,6 +53,8 @@ uniform vec4  uHintData[MAX_HINTS];  // radius, type, signed offset from the sli
 uniform int   uBurstCount;           // merge bursts
 uniform vec4  uBurstCenters[MAX_BURSTS]; // world centre of the merge
 uniform vec4  uBurstData[MAX_BURSTS]; // fruit radius, type, progress 0..1, power
+uniform float uRings;               // 0 hides the depth bands and hint dots (Settings > Slice rings)
+uniform float uOutline;             // 0 hides the cream outline round the held fruit and its ghost (Settings > Outline)
 uniform float uCues;                // 0 hides depth rings, hints and glow (tutorial, 3D phase)
 uniform float uDanger;               // 0..1, the pile is near the rim
 uniform float uBgSoft;               // 0..1, how much the background is softened (present pass blurs it)
@@ -556,7 +558,7 @@ vec3 drawHints(vec3 col, vec4 ro, vec4 rd, float sceneDist, bool bowl) {
         float gap = abs(d.z) - r;
         float fade = max(1.0 - gap / HINT_RANGE, 0.0);
         float strength = max(HINT_GAIN * fade, HINT_GLOW_GAIN * 0.9 * d.w);
-        float k = strength * occluded * uCues;
+        float k = strength * occluded * uCues * uRings;
         vec3 tint = depthColor(d.z);
         col = mix(col, tint * 0.35, clamp(k * halo * 0.6, 0.0, 0.6));        // dark halo: reads on light fruit
         col = mix(col, mix(tint, vec3(1.0), 0.25), clamp(k * (ring + fill) * 1.2, 0.0, 0.95));
@@ -620,8 +622,33 @@ vec3 drawBursts(vec3 col, vec4 ro, vec4 rd, float sceneDist, bool bowl) {
     return col + min(glow, vec3(1.0)) * (1.0 - clamp(col, 0.0, 1.0));
 }
 
-// A translucent copy of the next fruit (same model and SDF, same orientation)
-// at `center`: faint body, brighter rim.
+// The one lit fruit: bowl fruit and the held fruit's ghosts all shade here.
+// nLocal: the smooth normal in the fruit's own frame; glow: same-kind glow.
+vec3 shadeFruit(vec4 p, vec4 ns, vec4 rd, vec4 q, vec4 nLocal, vec4 d, float part, float lod, vec2 light, float glow) {
+    vec4 n = facetBlend(ns, 2.5 + 2.5 * sqrt(d.x), d.w);
+    // A little self-light keeps each fruit's colour identifiable even
+    // when it is back-lit by the low sun.
+    vec3 albedo = fruitAlbedo(q, normalize(nLocal), d.x, d.y, part, lod);
+    // Plus a soft key from the viewer's upper left, so the side we see is
+    // never just the shadow side of a back-lit fruit and reads round: bright
+    // towards the light, darker round the far edge, with a small highlight.
+    vec4 key = normalize(0.8 * -rd + 0.55 * uCameraBasis[1] - 0.4 * uCameraBasis[0]);
+    float fill = 0.5 * max(dot(n, key), 0.0) + 0.5 * fruitGloss(d.y) * pow(max(dot(n, normalize(key - rd)), 0.0), 30.0);
+    vec3 col = shade(p, n, ns, rd, albedo, fruitGloss(d.y), 0.0, light) + albedo * (0.18 + fill)
+             + d.z * 0.35 * mix(albedo, vec3(1.0, 0.9, 0.7), 0.5);
+    // Same-kind glow: a pulsing light rim on the fruit itself (so it follows
+    // the real silhouette), faster the closer its partner is in 4D.
+    if (glow > 0.0) {
+        float rimG = pow(1.0 - abs(dot(n, rd)), 1.5);
+        float pulse = 0.8 + 0.2 * sin(uTime * (3.0 + 6.0 * glow));
+        col += mix(albedo, vec3(1.0, 0.93, 0.75), 0.55) * glow * pulse * (0.2 + 2.2 * rimG);
+    }
+    return col;
+}
+
+// The next fruit (same model, SDF, orientation and lit material as the
+// bowl's fruit) at `center`: solid in the air (alpha 1), translucent where it
+// lands, with an optional crisp cream outline (Settings > Outline).
 vec3 drawDropGhost(vec3 col, vec4 ro, vec4 rd, float dist, vec4 center, float alpha) {
     vec4 d = vec4(uPreviewData.x, uPreviewData.y, 0.0, 0.0);
     float t0, t1;
@@ -631,21 +658,19 @@ vec3 drawDropGhost(vec3 col, vec4 ro, vec4 rd, float dist, vec4 center, float al
     vec4 lro = uPreviewWorldToLocal * (ro - center);
     vec4 lrd = uPreviewWorldToLocal * rd;
     vec4 nl;
-    float t = fruitTrace(lro, lrd, d, t0, min(t1, dist), lod, nl).x;
+    vec2 tp = fruitTrace(lro, lrd, d, t0, min(t1, dist), lod, nl);
+    float t = tp.x;
     if (t <= 0.0) return col;
     vec4 ns = normalize(transpose(uPreviewWorldToLocal) * nl);
     float facing = abs(dot(ns, rd));
-    float rim = pow(1.0 - facing, 2.0);
-    float shade = 0.75 + 0.25 * dot(ns.xyz, normalize(vec3(0.4, 0.8, 0.3)));
-    vec3 c = fruitBaseColor(uPreviewData.y) * 1.3 * shade;
-    c = mix(c, vec3(1.0, 0.97, 0.9), 0.3 * rim);
-    vec3 body = mix(col, c, alpha * (0.6 + 0.3 * rim));
+    vec3 lit = shadeFruit(ro + rd * t, ns, rd, lro + lrd * t, nl, d, tp.y, lod, vec2(1.0), 0.0);
+    vec3 body = mix(col, lit, alpha);
     // A crisp cream silhouette about 2.5 px wide: the held fruit's outline is
     // solid, the off-slice hints are dotted, so the two never read alike.
     float radPx = d.x / (pixel * t);
     float k = clamp(sqrt(7.0 / max(radPx, 1.0)), 0.05, 0.9);
     float line = 1.0 - smoothstep(0.55 * k, k, facing);
-    return mix(body, vec3(1.0, 0.96, 0.86), line * 0.92);
+    return mix(body, vec3(1.0, 0.96, 0.86), line * 0.92 * uOutline);
 }
 
 // ---------------------------------------------------------------- passes
@@ -771,23 +796,7 @@ vec3 compose(vec2 px, vec4 ro, vec4 rd, Hit h, vec2 light) {
         vec4 d = uFruitData[fruit];
         vec4 q = fruitLocalPoint(fruit, p);
         vec4 ns = h.ns;
-        vec4 n = facetBlend(ns, 2.5 + 2.5 * sqrt(d.x), d.w);
-        // A little self-light keeps each fruit's colour identifiable even
-        // when it is back-lit by the low sun.
-        vec3 albedo = fruitAlbedo(q, normalize(fruitLocalVector(fruit, ns)), d.x, d.y, h.part, h.lod);
-        // Plus a soft fill from the viewer, so the side we see is never just
-        // the shadow side of a back-lit fruit.
-        float fill = 0.35 * max(dot(n, -rd), 0.0);
-        col = shade(p, n, ns, rd, albedo, fruitGloss(d.y), 0.0, light) + albedo * (0.18 + fill)
-            + d.z * 0.35 * mix(albedo, vec3(1.0, 0.9, 0.7), 0.5);
-        // Same-kind glow: a pulsing light rim on the fruit itself (so it follows
-        // the real silhouette), faster the closer its partner is in 4D.
-        float glow = uFruitGlow[fruit] * uCues;
-        if (glow > 0.0) {
-            float rimG = pow(1.0 - abs(dot(n, rd)), 1.5);
-            float pulse = 0.8 + 0.2 * sin(uTime * (3.0 + 6.0 * glow));
-            col += mix(albedo, vec3(1.0, 0.93, 0.75), 0.55) * glow * pulse * (0.2 + 2.2 * rimG);
-        }
+        col = shadeFruit(p, ns, rd, q, fruitLocalVector(fruit, ns), d, h.part, h.lod, light, uFruitGlow[fruit] * uCues);
 #ifndef TURNTABLE
         float offset = dot(c - ro, uCameraBasis[3]);
         vec4 sectionNormal = normalize(p - c + offset * uCameraBasis[3]);
@@ -800,7 +809,8 @@ vec3 compose(vec2 px, vec4 ro, vec4 rd, Hit h, vec2 light) {
         cos2 *= cos2;
         float ring = 1.0 - smoothstep(6.0 * edge * 0.75, 6.0 * edge, cos2);
         float inner = smoothstep(6.0 * edge, 10.0 * edge, cos2) * (1.0 - smoothstep(10.0 * edge, 14.0 * edge, cos2));
-        col = mix(col * (1.0 - 0.3 * inner * uCues), depthColor(offset, 0.7) * 1.15, 0.95 * ring * uCues);
+        float rings = uCues * uRings;
+        col = mix(col * (1.0 - 0.3 * inner * rings), depthColor(offset, 0.7) * 1.15, 0.95 * ring * rings);
 #endif
     } else if (h.kind > 0.0) {
         vec4 p = ro + rd * h.t;
@@ -850,7 +860,7 @@ vec3 compose(vec2 px, vec4 ro, vec4 rd, Hit h, vec2 light) {
     if (uPreviewData.x > 0.0) {
         // Landing ghost first, then the one in the air; one call site (see marchStatic).
         for (int g = uLandCenter.w > -1e5 ? 0 : 1; g < NO_UNROLL(2); ++g)
-            col = drawDropGhost(col, ro, rd, dist, g == 0 ? uLandCenter : uPreviewCenter, g == 0 ? 0.45 : 0.55);
+            col = drawDropGhost(col, ro, rd, dist, g == 0 ? uLandCenter : uPreviewCenter, g == 0 ? 0.55 : 1.0);
     }
 
 #ifndef TURNTABLE

@@ -17,18 +17,18 @@ One visual system for every 2D screen (menus, HUD, overlays): *sunset facets*, t
 - **Title:** the title, its 4D badge and ribbon, and the buttons sit on a plum panel left of the bowl: Play (gold), then How to play, Settings and Quit as full-width rows. Every key is listed in How to play.
 - **Pause:** score and best, Resume (gold), Restart, How to play, Settings, Menu.
 - **Game over:** "Bowl overflowed!", the score counting up, a new-best badge or the best to beat, the biggest fruit, merges and best combo, then Play again (gold, also **R**), Menu and Settings. The best score is saved in `~/.4dsuika-best` (native builds).
-- **Settings:** grouped under Picture, 4D and Sound; values change with ←/→ or a click on the arrows.
+- **Settings:** grouped under Picture, 4D (Slice rings and Outline, both off by default, View, W track, lane snap) and Sound; values change with ←/→ or a click on the arrows.
 - **In-game HUD:** information sits where the eyes are (on the bowl and the drop line), not in the corners.
   - Top left, one compact score card: the score (counts up and pops), a star and the best, and a thin gold bar from the score to the best. The combo is a gold `×N` pill on the score row, always in the same place, so nothing shifts.
   - Beside the drop line, a tag shows the held fruit's icon, name and place (`3 of 11`). There is no "next" card: the fruit in hand is the one that drops.
   - Right edge: the merge ladder, a vertical panel of the eleven fruit icons, growing with the fruit, chevrons pointing up (merge this way), the held fruit ringed.
   - Top right: three round icon buttons (view, how to play, pause); names and keys are in their tooltips. Clicking a HUD button never drops a fruit.
   - Bottom: the w rail, about the bowl's width and centred under it (see `docs/4D.md`); bottom-left a corner group of the slice dial and, while off home, a Home pill with its H key; the tutorial coach panel above the rail.
-  - Fruit just off the slice wear a `+0.3` / `-0.3` tag (its distance in w) on the dotted ring, for the three nearest.
+  - Fruit just off the slice wear a `+0.3` / `-0.3` tag (its distance in w) (on the dotted ring when Slice rings is on), for the three nearest.
   - Danger: a pulsing red dashed glow on the bowl's rim with an "Almost full" label on the rim, instead of a banner at the top of the screen.
   - **F3** shows debug info (perf, view, tilt, offset and the axis gizmo); nothing debug shows otherwise.
   - Text is at least about 14 px at 1080p.
-- **How to play:** keycaps in two columns grouped by Play, Turn into 4D, View and extras, then "What you see" (the cue samples). From the title it also has "Start the tutorial". **?** opens it from any screen.
+- **How to play:** keycaps in two columns grouped by Play, Turn into 4D, View and extras, then "What you see" (the cue samples that are on: the ghost, with its outline while Outline is on, plus the dots and band while Slice rings is on). From the title it also has "Start the tutorial". **?** opens it from any screen.
 
 ## Sound and pointer
 
