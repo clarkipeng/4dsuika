@@ -788,12 +788,29 @@ public:
         return nextOrient;
     }
 
-    // Drop the next fruit above whatever the cursor points at.
+    // True while a fruit still occupies the spot a drop would start in (the one just
+    // dropped has not fallen clear), so a drop never starts inside another fruit.
+    bool SpawnBlocked(const glm::vec4& center, float radius) const {
+        for (int i = 0; i < MAX_OBJECTS; i++) {
+            if (!physics_solver->has_obj[i] || physics_solver->objects[i].hidden) continue;
+            const PhysicsObject& obj = physics_solver->objects[i];
+            if (glm::distance(obj.position, center) < obj.radius + radius) return true;
+        }
+        return false;
+    }
+
+    // Drop the next fruit above whatever the cursor points at, unless that spot is
+    // still taken by the last drop.
     bool DropFruit() {
         if (photo) return false;
         Hit4 hit = getPlacementMouse(state, boundary, *physics_solver);
         if (hit.hit) {
-            PhysicsObject dropped(DropCenter(hit), nextFruit, true, false);
+            const glm::vec4 center = DropCenter(hit);
+            if (SpawnBlocked(center, FruitManager::getFruitProperties(nextFruit).radius)) {
+                ballPlaced = false;
+                return false;
+            }
+            PhysicsObject dropped(center, nextFruit, true, false);
             dropped.orientation = NextOrientation();
             physics_solver->addObject(dropped);
             nextOrientValid = false;
