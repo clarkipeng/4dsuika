@@ -14,7 +14,7 @@
 //   lod   detail 0..1: 1 full, 0 when the fruit covers only a few pixels
 //
 //   FRUIT_BOUND          fruitSDFPart stays inside the glome |q| = FRUIT_BOUND * r
-//   Attach attachFor(vec4 n, float off)   once per fruit: n the slice normal in q's frame, off the centre's distance from the slice in radii
+//   Attach attachFor(vec4 n, float off, float type)   once per fruit: n the slice normal in q's frame, off the centre's distance from the slice in radii
 //   vec2  fruitSDFPart(vec4 q, float r, float type, float lod, Attach at)   distance and the part there (FRUIT_SKIN ...)
 //   vec3  fruitAlbedo(vec4 q, vec4 n, float r, float type, float part, float lod)   linear RGB; n is local
 //   vec3  fruitBaseColor(float type)   one colour per fruit, for hints and the drop preview
@@ -145,14 +145,19 @@ float melonNetBump(vec4 q) {
 // its leaf) and the fruit's own y axis projected into the slice (their y, the stem's
 // root direction), completed to an orthonormal basis; they grow from the section
 // at that spot. A fruit whose centre is `off` radii from the slice has a body section
-// shrunk by sqrt(1 - (off / BODY_W)^2), gone at |off| = BODY_W; parts are scaled by
+// shrunk by sqrt(1 - (off / bodyW)^2), gone at |off| = bodyW; parts are scaled by
 // that about the centre, and by the length of y's projection (a stem along the
 // slice normal has no direction in the slice and is gone), so they shrink and
 // vanish with the body. `scale` is that factor.
-const float BODY_W = 0.78;   // the smallest body half-extent (pineapple)
-struct Attach { mat4 frame; float scale; };
+// Half-extent of the body where the stem is rooted (pineapple 0.78; the pear's and dekopon's
+// stems sit on a neck sphere of 0.34 and 0.37), so a stem is gone when the section is past its root.
+float bodyW(float type) {
+    int t = int(type + 0.5);
+    return t == 6 ? 0.34 : t == 3 ? 0.37 : 0.78;
+}
+struct Attach { mat4 frame; float scale; float off; };
 
-Attach attachFor(vec4 n, float off) {
+Attach attachFor(vec4 n, float off, float type) {
     vec4 ys = vec4(0.0, 1.0, 0.0, 0.0) - n * n.y;
     float L = length(ys);
     ys = L > 1e-4 ? ys / L : normalize(vec4(1.0, 0.0, 0.0, 0.0) - n * n.x);
@@ -164,8 +169,9 @@ Attach attachFor(vec4 n, float off) {
     e2 -= n * dot(n, e2) + ys * dot(ys, e2) + e1 * dot(e1, e2);
     if (length(e2) < 1e-4) { e2 = vec4(0.0, 0.0, 0.0, 1.0); e2 -= n * dot(n, e2) + ys * dot(ys, e2) + e1 * dot(e1, e2); }
     e2 = normalize(e2);
-    float sec = sqrt(max(1.0 - off * off / (BODY_W * BODY_W), 0.0));
-    return Attach(mat4(e1, ys, e2, n), sec * L);
+    float bw = bodyW(type);
+    float sec = sqrt(max(1.0 - off * off / (bw * bw), 0.0));
+    return Attach(mat4(e1, ys, e2, n), sec * L, off);
 }
 
 vec2 fruitPart(vec2 a, float sec, float d, float part) {
@@ -188,7 +194,10 @@ float stemLimb(vec4 qst, vec4 a, vec4 b, float ra, float rb) {
 // Shape in fruit-local units: (distance, part). With parts false, only the skin.
 vec2 fruitShape(vec4 q, float type, bool parts, Attach at) {
     float sec = max(at.scale, 1e-4);
-    vec4 qa = (q * at.frame) / sec;                     // parts live in the slice, shrunk with the body's section
+    // Parts live in the slice, shrunk with the body's section, and are centred on it along the
+    // normal (qa.w = 0 on the slice, whatever its offset), so the cut runs through their middle
+    // and a thin stem or leaf is never grazed at its edge and left as a sliver.
+    vec4 qa = ((q * at.frame) + vec4(0.0, 0.0, 0.0, at.off)) / sec;
     vec4 qs = parts ? wThick(qa) : vec4(0.0, 1e3, 0.0, 0.0);   // far away: parts never win
     vec4 qst = parts ? qa * STEM_SQUASH : qs;         // stems outlast their leaves
     vec4 qsl = parts ? vec4(qa.xyz, qa.w * 0.7) : qs;   // leaves go first
@@ -244,12 +253,13 @@ vec2 fruitShape(vec4 q, float type, bool parts, Attach at) {
         float rr = mix(length(q.xzw), sq * 1.08, 0.6);
         float d = length(vec2(rr, q.y * 1.22)) - 0.95 - fruitLump(q, 0.018);
         r = vec2(d * 0.8, FRUIT_SKIN);
-        float c = 1e5;
-        for (int i = 0; i < 6; i++) {
-            vec4 dir = normalize(ringDir(i) - up * 0.3);   // lies along the shoulder, tip just clear of it
-            c = min(c, sdBlade(qs, vec4(0.0, 0.8, 0.0, 0.0), dir, up, 0.38, 0.24, 0.045));
-        }
-        r = fruitPart(r, sec, c, FRUIT_CROWN);
+        // The calyx is a thin shell on the skin, cut to a hub and six sepal lobes round the stem
+        // (in the slice, see attachFor): wherever it shows it is on the body and joined to the
+        // hub, never a sepal tip alone above the shoulder.
+        float c = sdEllipsoid3(vec3(length(qs.xzw), qs.y - 0.78, 0.0), vec3(0.2, 0.3, 1.0));
+        for (int i = 0; i < 6; i++)
+            c = min(c, sdBlade(qs, vec4(0.0, 0.78, 0.0, 0.0), normalize(ringDir(i) - up * 0.3), up, 0.38, 0.24, 0.3));
+        r = fruitPart(r, sec, max(c, (abs(r.x) - 0.03) / sec), FRUIT_CROWN);
         r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 0.95, 0.0, 0.0), 0.08, 0.07), FRUIT_STEM);
     } else if (t == 5) {                            // apple: dimpled top and bottom, stem and leaf
         vec4 p = q;
