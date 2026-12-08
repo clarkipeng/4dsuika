@@ -167,12 +167,15 @@ vec4 fruitWorldVector(int i, vec4 v) {
 // Sphere-trace a fruit's own SDF between t0 and t1 (its bound glome), then
 // take the local normal at the hit by differences on the five vertices of a
 // 4-simplex. At lod 0 the fruit is its physics glome, hit analytically.
+// sliceN, off: the slice normal in the fruit's frame and the centre's distance from the slice
+// (the stem and leaves are placed on that section; eye rays pass the w axis and 0).
 // Returns (t, part at the hit), t = -1 on a miss, and the local normal n.
 // March and normal share one loop and one fruitSDFPart call: compilers inline
 // every call, and D3D11 (ANGLE in Windows browsers) takes minutes over a
 // shader with many copies of the fruit.
-vec2 fruitTrace(vec4 ro, vec4 rd, vec4 d, float t0, float t1, float lod, out vec4 n) {
+vec2 fruitTrace(vec4 ro, vec4 rd, vec4 d, float t0, float t1, float lod, vec4 sliceN, float off, out vec4 n) {
     n = vec4(0.0);
+    Attach at = attachFor(sliceN, off / d.x);
     if (lod <= 0.0) {
         float th = glomeHit(ro, rd, vec4(0.0), d.x);
         n = normalize(ro + rd * max(th, 0.0));
@@ -188,7 +191,7 @@ vec2 fruitTrace(vec4 ro, vec4 rd, vec4 d, float t0, float t1, float lod, out vec
     for (int k = 0; k < NO_UNROLL(24 + 5); ++k) {
         vec4 q = ro + rd * t;
         if (probe >= 0) q += h * K[probe];
-        vec2 f = fruitSDFPart(q, d.x, d.y, lod);
+        vec2 f = fruitSDFPart(q, d.x, d.y, lod, at);
         COST_FRUIT(1);
         if (probe >= 0) {
             n += K[probe] * f.x;
@@ -658,7 +661,7 @@ vec3 drawDropGhost(vec3 col, vec4 ro, vec4 rd, float dist, vec4 center, float al
     vec4 lro = uPreviewWorldToLocal * (ro - center);
     vec4 lrd = uPreviewWorldToLocal * rd;
     vec4 nl;
-    vec2 tp = fruitTrace(lro, lrd, d, t0, min(t1, dist), lod, nl);
+    vec2 tp = fruitTrace(lro, lrd, d, t0, min(t1, dist), lod, uPreviewWorldToLocal * uCameraBasis[3], dot(center - ro, uCameraBasis[3]), nl);
     float t = tp.x;
     if (t <= 0.0) return col;
     vec4 ns = normalize(transpose(uPreviewWorldToLocal) * nl);
@@ -709,7 +712,7 @@ Hit traceScene(vec4 ro, vec4 rd) {
         if (!glomeSpan(ro, rd, uFruitCenters[i], d.x * FRUIT_BOUND, t0, t1) || t0 >= tHit) continue;
         float lod = fruitLod(d.x, t0, pixel);
         vec4 n;
-        vec2 tp = fruitTrace(fruitLocalPoint(i, ro), fruitLocalVector(i, rd), d, t0, min(t1, tHit), lod, n);
+        vec2 tp = fruitTrace(fruitLocalPoint(i, ro), fruitLocalVector(i, rd), d, t0, min(t1, tHit), lod, fruitLocalVector(i, uCameraBasis[3]), dot(uFruitCenters[i] - ro, uCameraBasis[3]), n);
         if (tp.x > 0.0 && tp.x < tHit) {
             tHit = tp.x; fruit = i; fruitLodHit = lod; fruitPartHit = tp.y;
             fruitN = n;
@@ -949,7 +952,7 @@ vec4 eyeRay(vec4 ro, vec4 rd) {
         if (!glomeSpan(ro, rd, uFruitCenters[i], d.x * FRUIT_BOUND, t0, t1) || t0 >= tHit) continue;
         float lod = fruitLod(d.x, t0, pixel);
         vec4 n;
-        vec2 tp = fruitTrace(fruitLocalPoint(i, ro), fruitLocalVector(i, rd), d, t0, min(t1, tHit), lod, n);
+        vec2 tp = fruitTrace(fruitLocalPoint(i, ro), fruitLocalVector(i, rd), d, t0, min(t1, tHit), lod, vec4(0.0, 0.0, 0.0, 1.0), 0.0, n);   // eye rays are not in a slice
         if (tp.x > 0.0 && tp.x < tHit) { tHit = tp.x; fruit = i; lodHit = lod; partHit = tp.y; nHit = n; }
     }
     // The world's coarse surface, stopped at the fruit.

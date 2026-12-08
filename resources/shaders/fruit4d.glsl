@@ -13,9 +13,9 @@
 //   seed  stable per-fruit id >= 1, for variation
 //   lod   detail 0..1: 1 full, 0 when the fruit covers only a few pixels
 //
-//   FRUIT_BOUND          fruitSDF stays inside the glome |q| = FRUIT_BOUND * r
-//   float fruitSDF(vec4 q, float r, float type, float lod)
-//   vec2  fruitSDFPart(vec4 q, float r, float type, float lod)   distance and the part there (FRUIT_SKIN ...)
+//   FRUIT_BOUND          fruitSDFPart stays inside the glome |q| = FRUIT_BOUND * r
+//   Attach attachFor(vec4 n, float off)   once per fruit: n the slice normal in q's frame, off the centre's distance from the slice in radii
+//   vec2  fruitSDFPart(vec4 q, float r, float type, float lod, Attach at)   distance and the part there (FRUIT_SKIN ...)
 //   vec3  fruitAlbedo(vec4 q, vec4 n, float r, float type, float part, float lod)   linear RGB; n is local
 //   vec3  fruitBaseColor(float type)   one colour per fruit, for hints and the drop preview
 //   float fruitGloss(float type)       specular strength 0..1 for the skin
@@ -137,7 +137,41 @@ float melonNetBump(vec4 q) {
 
 // ---- shapes -------------------------------------------------------------------
 
-vec2 fruitPart(vec2 a, float d, float part) { return d < a.x ? vec2(d, part) : a; }
+// Attachments live in the slice. Stems, leaves and crowns reach out to 1.55 radii
+// and sit along fixed directions of the fruit's 4D frame, so a slice would cut
+// them wherever they cross it, often as a blob well outside the body's section,
+// alone. Instead they are placed on the section the player sees. Its frame is
+// the slice normal n (their w, along which they are thickened, so a stem outlasts
+// its leaf) and the fruit's own y axis projected into the slice (their y, the stem's
+// root direction), completed to an orthonormal basis; they grow from the section
+// at that spot. A fruit whose centre is `off` radii from the slice has a body section
+// shrunk by sqrt(1 - (off / BODY_W)^2), gone at |off| = BODY_W; parts are scaled by
+// that about the centre, and by the length of y's projection (a stem along the
+// slice normal has no direction in the slice and is gone), so they shrink and
+// vanish with the body. `scale` is that factor.
+const float BODY_W = 0.78;   // the smallest body half-extent (pineapple)
+struct Attach { mat4 frame; float scale; };
+
+Attach attachFor(vec4 n, float off) {
+    vec4 ys = vec4(0.0, 1.0, 0.0, 0.0) - n * n.y;
+    float L = length(ys);
+    ys = L > 1e-4 ? ys / L : normalize(vec4(1.0, 0.0, 0.0, 0.0) - n * n.x);
+    vec4 e1 = vec4(1.0, 0.0, 0.0, 0.0);
+    e1 -= n * dot(n, e1) + ys * dot(ys, e1);
+    if (length(e1) < 1e-4) { e1 = vec4(0.0, 0.0, 0.0, 1.0); e1 -= n * dot(n, e1) + ys * dot(ys, e1); }
+    e1 = normalize(e1);
+    vec4 e2 = vec4(0.0, 0.0, 1.0, 0.0);
+    e2 -= n * dot(n, e2) + ys * dot(ys, e2) + e1 * dot(e1, e2);
+    if (length(e2) < 1e-4) { e2 = vec4(0.0, 0.0, 0.0, 1.0); e2 -= n * dot(n, e2) + ys * dot(ys, e2) + e1 * dot(e1, e2); }
+    e2 = normalize(e2);
+    float sec = sqrt(max(1.0 - off * off / (BODY_W * BODY_W), 0.0));
+    return Attach(mat4(e1, ys, e2, n), sec * L);
+}
+
+vec2 fruitPart(vec2 a, float sec, float d, float part) {
+    d = sec > 0.01 ? d * sec : 1e3;
+    return d < a.x ? vec2(d, part) : a;
+}
 
 // Stems, leaves and crowns are thin, so in a slice they would vanish after a tiny
 // turn into w. They are evaluated with w squashed (crowns x 0.35, stems x 0.14,
@@ -152,10 +186,12 @@ float stemLimb(vec4 qst, vec4 a, vec4 b, float ra, float rb) {
 }
 
 // Shape in fruit-local units: (distance, part). With parts false, only the skin.
-vec2 fruitShape(vec4 q, float type, bool parts) {
-    vec4 qs = parts ? wThick(q) : vec4(0.0, 1e3, 0.0, 0.0);   // far away: parts never win
-    vec4 qst = parts ? q * STEM_SQUASH : qs;          // stems outlast their leaves
-    vec4 qsl = parts ? vec4(q.xyz, q.w * 0.7) : qs;     // leaves go first
+vec2 fruitShape(vec4 q, float type, bool parts, Attach at) {
+    float sec = max(at.scale, 1e-4);
+    vec4 qa = (q * at.frame) / sec;                     // parts live in the slice, shrunk with the body's section
+    vec4 qs = parts ? wThick(qa) : vec4(0.0, 1e3, 0.0, 0.0);   // far away: parts never win
+    vec4 qst = parts ? qa * STEM_SQUASH : qs;         // stems outlast their leaves
+    vec4 qsl = parts ? vec4(qa.xyz, qa.w * 0.7) : qs;   // leaves go first
     int t = int(type + 0.5);
     vec4 up = vec4(0.0, 1.0, 0.0, 0.0);
     vec2 r;
@@ -168,8 +204,8 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
         float s = stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.08, 1.25, 0.0, 0.05), 0.06, 0.05);
         s = min(s, stemLimb(qst, vec4(0.08, 1.25, 0.0, 0.05), vec4(0.3, 1.55, 0.0, 0.1), 0.05, 0.04));
         s = min(s, stemLimb(qst, vec4(0.3, 1.55, 0.0, 0.1), vec4(0.55, 1.5, 0.0, 0.1), 0.04, 0.035));
-        r = fruitPart(r, s, FRUIT_STEM);
-        r = fruitPart(r, sdBlade(qsl, vec4(0.3, 1.52, 0.0, 0.1), normalize(vec4(-0.75, 0.05, 0.35, 0.3)),
+        r = fruitPart(r, sec, s, FRUIT_STEM);
+        r = fruitPart(r, sec, sdBlade(qsl, vec4(0.3, 1.52, 0.0, 0.1), normalize(vec4(-0.75, 0.05, 0.35, 0.3)),
                                  up, 0.42, 0.17, 0.025), FRUIT_LEAF);
     } else if (t == 1) {                            // strawberry: tapers to a point, sepals on top
         float s = mix(0.35, 1.0, smoothstep(-1.05, 0.5, q.y));
@@ -183,23 +219,23 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
             vec4 dir = normalize(ringDir(i) - up * 0.15);
             c = min(c, sdBlade(qs, vec4(0.0, 0.6, 0.0, 0.0), dir, up, 0.5, 0.19, 0.035));
         }
-        r = fruitPart(r, c, FRUIT_CROWN);
-        r = fruitPart(r, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.05, 0.95, 0.0, 0.06), 0.06, 0.045), FRUIT_STEM);
+        r = fruitPart(r, sec, c, FRUIT_CROWN);
+        r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.05, 0.95, 0.0, 0.06), 0.06, 0.045), FRUIT_STEM);
     } else if (t == 2) {                            // grape: a D4-packed bunch, stalk, tendril, leaf
         r = vec2(grapeBunch(q), FRUIT_SKIN);
         float s = stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(-0.05, 1.05, 0.0, 0.04), 0.07, 0.055);
         s = min(s, stemLimb(qst, vec4(-0.05, 1.05, 0.0, 0.04), vec4(-0.3, 1.32, 0.0, 0.1), 0.055, 0.04));
         s = min(s, stemLimb(qst, vec4(-0.05, 0.95, 0.0, 0.04), vec4(0.3, 1.2, 0.05, -0.1), 0.03, 0.02));   // tendril
         s = min(s, stemLimb(qst, vec4(0.3, 1.2, 0.05, -0.1), vec4(0.38, 1.38, 0.0, -0.05), 0.02, 0.015));
-        r = fruitPart(r, s, FRUIT_STEM);
-        r = fruitPart(r, sdBlade(qsl, vec4(-0.08, 1.0, 0.0, 0.04), normalize(vec4(-0.85, 0.15, -0.3, 0.35)),
+        r = fruitPart(r, sec, s, FRUIT_STEM);
+        r = fruitPart(r, sec, sdBlade(qsl, vec4(-0.08, 1.0, 0.0, 0.04), normalize(vec4(-0.85, 0.15, -0.3, 0.35)),
                                  up, 0.42, 0.26, 0.025), FRUIT_LEAF);
     } else if (t == 3) {                            // dekopon: squat orange with its knobbly neck bump
         float d = length(q * vec4(1.0, 1.13, 1.0, 1.0)) - 0.92 - fruitLump(q, 0.03);
         d = smin(d, length((q - vec4(0.02, 0.79, 0.0, -0.03)) * vec4(1.08, 0.82, 1.0, 1.05)) - 0.37 - fruitLump(q * 1.6, 0.018), 0.20);
         r = vec2(d * 0.9, FRUIT_SKIN);
-        r = fruitPart(r, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 1.2, 0.0, 0.0), 0.06, 0.05), FRUIT_STEM);
-        r = fruitPart(r, sdBlade(qsl, vec4(0.0, 1.15, 0.0, 0.0), normalize(vec4(0.8, 0.35, 0.3, 0.25)),
+        r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 1.2, 0.0, 0.0), 0.06, 0.05), FRUIT_STEM);
+        r = fruitPart(r, sec, sdBlade(qsl, vec4(0.0, 1.15, 0.0, 0.0), normalize(vec4(0.8, 0.35, 0.3, 0.25)),
                                  up, 0.44, 0.18, 0.025), FRUIT_LEAF);
     } else if (t == 4) {                            // persimmon: squat, softly square, big calyx
         vec3 a = abs(q.xzw);
@@ -213,8 +249,8 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
             vec4 dir = normalize(ringDir(i) + up * 0.12);
             c = min(c, sdBlade(qs, vec4(0.0, 0.72, 0.0, 0.0), dir, up, 0.38, 0.24, 0.04));
         }
-        r = fruitPart(r, c, FRUIT_CROWN);
-        r = fruitPart(r, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 0.95, 0.0, 0.0), 0.08, 0.07), FRUIT_STEM);
+        r = fruitPart(r, sec, c, FRUIT_CROWN);
+        r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 0.95, 0.0, 0.0), 0.08, 0.07), FRUIT_STEM);
     } else if (t == 5) {                            // apple: dimpled top and bottom, stem and leaf
         vec4 p = q;
         p.x += 0.04 * smoothstep(-0.7, 0.7, q.y);
@@ -223,8 +259,8 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
         d = smax(d, 0.36 - length(q - vec4(0.0, 1.08, 0.0, 0.0)), 0.22);
         d = smax(d, 0.22 - length(q - vec4(0.0, -1.0, 0.0, 0.0)), 0.15);
         r = vec2(d * 0.9, FRUIT_SKIN);
-        r = fruitPart(r, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.06, 1.18, 0.0, 0.05), 0.055, 0.045), FRUIT_STEM);
-        r = fruitPart(r, sdBlade(qsl, vec4(0.05, 1.05, 0.0, 0.04), normalize(vec4(0.85, 0.3, 0.2, 0.25)),
+        r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.06, 1.18, 0.0, 0.05), 0.055, 0.045), FRUIT_STEM);
+        r = fruitPart(r, sec, sdBlade(qsl, vec4(0.05, 1.05, 0.0, 0.04), normalize(vec4(0.85, 0.3, 0.2, 0.25)),
                                  up, 0.48, 0.19, 0.025), FRUIT_LEAF);
     } else if (t == 6) {                            // pear: wide bottom narrowing to the neck
         vec4 p = q;
@@ -234,8 +270,8 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
                        length(p - vec4(-0.08, 0.5, 0.0, 0.04)) - 0.34, 0.5);
         d -= fruitLump(q, 0.018);
         r = vec2(d, FRUIT_SKIN);
-        r = fruitPart(r, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.12, 1.28, 0.0, 0.1), 0.06, 0.045), FRUIT_STEM);
-        r = fruitPart(r, sdBlade(qsl, vec4(0.1, 1.15, 0.0, 0.08), normalize(vec4(-0.75, 0.3, 0.4, 0.25)),
+        r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.12, 1.28, 0.0, 0.1), 0.06, 0.045), FRUIT_STEM);
+        r = fruitPart(r, sec, sdBlade(qsl, vec4(0.1, 1.15, 0.0, 0.08), normalize(vec4(-0.75, 0.3, 0.4, 0.25)),
                                  up, 0.3, 0.13, 0.025), FRUIT_LEAF);
     } else if (t == 7) {                            // peach: round with a suture groove
         vec4 sut = normalize(vec4(1.0, 0.0, 0.0, 0.7));
@@ -244,10 +280,10 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
         d += 0.1 * exp(-g * g * 30.0) * smoothstep(-0.7, 0.3, q.y);
         d = smax(d, 0.25 - length(q - vec4(0.0, 1.0, 0.0, 0.0)), 0.15);
         r = vec2(d * 0.75, FRUIT_SKIN);
-        r = fruitPart(r, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 1.02, 0.0, 0.0), 0.06, 0.05), FRUIT_STEM);
+        r = fruitPart(r, sec, stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 1.02, 0.0, 0.0), 0.06, 0.05), FRUIT_STEM);
         float l = sdBlade(qsl, vec4(0.0, 1.0, 0.0, 0.0), normalize(vec4(-0.7, 0.25, -0.5, 0.3)), up, 0.46, 0.18, 0.025);
         l = min(l, sdBlade(qsl, vec4(0.0, 1.0, 0.0, 0.0), normalize(vec4(0.75, 0.3, 0.3, -0.35)), up, 0.36, 0.15, 0.025));
-        r = fruitPart(r, l, FRUIT_LEAF);
+        r = fruitPart(r, sec, l, FRUIT_LEAF);
     } else if (t == 8) {                            // pineapple: tall oval body, spiky crown
         float d = sdEllipsoid3(vec3(length(q.xzw), q.y + 0.08, 0.0), vec3(0.78, 0.86, 1.0));
         d -= 0.035 * pineappleScaleBump(q) * smoothstep(-0.78, -0.48, q.y) * (1.0 - smoothstep(0.35, 0.7, q.y));
@@ -259,13 +295,13 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
             vec4 dir2 = normalize(up * 0.6 + ringDir(i) * 0.8);
             c = min(c, sdBlade(qsl, vec4(0.0, 0.66, 0.0, 0.0), dir2, ringDir((i + 2) % 6), 0.32, 0.065, 0.025));
         }
-        r = fruitPart(r, c, FRUIT_CROWN);
+        r = fruitPart(r, sec, c, FRUIT_CROWN);
     } else if (t == 9) {                            // melon: round, T-shaped stem
         float d = length(q * vec4(1.0, 1.04, 1.0, 1.0)) - 0.97 - 0.026 * melonNetBump(q) - fruitLump(q, 0.012);
         r = vec2(d, FRUIT_SKIN);
         float s = stemLimb(qst, vec4(0.0, 0.3, 0.0, 0.0), vec4(0.0, 1.15, 0.0, 0.0), 0.07, 0.06);
         s = min(s, stemLimb(qst, vec4(-0.2, 1.17, 0.0, -0.1), vec4(0.2, 1.17, 0.0, 0.1), 0.05, 0.05));
-        r = fruitPart(r, s, FRUIT_STEM);
+        r = fruitPart(r, sec, s, FRUIT_STEM);
     } else {                                        // watermelon: big, slightly oval, stub
         float stripeRidge = 0.02 * sin(valueNoise4(vec4(normalize(q.xzw + 1e-5) * 4.0, 0.0)) * 32.0);
         float d = length(q * vec4(1.0, 1.06, 1.0, 1.0)) - 0.98 - stripeRidge;
@@ -278,8 +314,8 @@ vec2 fruitShape(vec4 q, float type, bool parts) {
             s = min(s, stemLimb(qst, a, b, 0.022, 0.018));
             a = b;
         }
-        r = fruitPart(r, s, FRUIT_STEM);
-        r = fruitPart(r, sdBlade(qsl, vec4(0.0, 1.0, 0.0, 0.03), normalize(vec4(-0.8, 0.2, 0.3, 0.35)),
+        r = fruitPart(r, sec, s, FRUIT_STEM);
+        r = fruitPart(r, sec, sdBlade(qsl, vec4(0.0, 1.0, 0.0, 0.03), normalize(vec4(-0.8, 0.2, 0.3, 0.35)),
                                  up, 0.3, 0.16, 0.02), FRUIT_LEAF);
     }
     return r;
@@ -365,12 +401,8 @@ vec3 fruitSkinSrgb(int t, vec4 q, vec4 n, float detail) {
 
 // ---- contract -----------------------------------------------------------------
 
-float fruitSDF(vec4 q, float r, float type, float lod) {
-    return fruitShape(q / r, type, lod >= 0.35).x * r;
-}
-
-vec2 fruitSDFPart(vec4 q, float r, float type, float lod) {
-    vec2 s = fruitShape(q / r, type, lod >= 0.35);
+vec2 fruitSDFPart(vec4 q, float r, float type, float lod, Attach at) {
+    vec2 s = fruitShape(q / r, type, lod >= 0.35, at);
     return vec2(s.x * r, s.y);
 }
 
