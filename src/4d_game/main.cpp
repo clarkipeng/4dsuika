@@ -584,7 +584,8 @@ static bool savePng(const std::string& path, int w, int h) {
 // slice turning 0 to 180 deg through xw, then yw, then zw (planes of the
 // default slice's axes), pivoting on the subject's 4D centre so every slice
 // cuts it through the middle. Writes the frames of a video per subject and a
-// contact sheet: one row per plane, a column every 30 deg.
+// contact sheet: one row per plane, a column every 30 deg. --offset f moves the
+// slice f radii off the centre along its normal (off-centre sections).
 static int runTurntable(const Options& o, GLuint fbo) {
     std::vector<int> subjects; // fruit type, or -1 for the bowl
     std::stringstream ss(o.subject);
@@ -640,6 +641,7 @@ static int runTurntable(const Options& o, GLuint fbo) {
             cam = base;
             cam.slice = Rot4::plane(planes[plane], AX_W, glm::radians(deg));
             cam.target = centre + cam.slice.apply(glm::vec4(0.0f, -frameDown, 0.0f, 0.0f)); // stays in the slice
+            cam.offset = o.offset * extent / 1.3f; // --offset is in subject radii (a fruit's extent is 1.3 radii)
             char buf[96];
             snprintf(buf, sizeof buf, "%s    slice %s %3.0f deg", name.c_str(), planeNames[plane], deg);
             game.sheetTitle = buf;

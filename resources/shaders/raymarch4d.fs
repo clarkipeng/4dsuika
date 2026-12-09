@@ -175,7 +175,7 @@ vec4 fruitWorldVector(int i, vec4 v) {
 // shader with many copies of the fruit.
 vec2 fruitTrace(vec4 ro, vec4 rd, vec4 d, float t0, float t1, float lod, vec4 sliceN, float off, out vec4 n) {
     n = vec4(0.0);
-    Attach at = attachFor(sliceN, off / d.x);
+    Attach at = attachFor(sliceN, off / d.x, d.y);
     if (lod <= 0.0) {
         float th = glomeHit(ro, rd, vec4(0.0), d.x);
         n = normalize(ro + rd * max(th, 0.0));
