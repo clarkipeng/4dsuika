@@ -36,6 +36,7 @@
 #include "menu.hpp"
 #include "fruit.hpp"
 #include "synth.hpp"
+#include "merge_fx.hpp"
 
 enum GameState {
     GAME_ACTIVE,
@@ -244,7 +245,7 @@ public:
         playClock = 0.0f; scoreShown = 0.0f; scorePop = 0.0f; lastCombo = 0;
         fm.initializeFruits();
         nextFruit = fm.getRandomFruit();
-        wheelAngleShown = WheelTargetDeg();
+        mergeFx.reset(WheelTargetDeg());
         state.reset();
         homing = false;
         State = GAME_ACTIVE;
@@ -706,6 +707,7 @@ public:
             for (const auto& m : physics_solver->takeMerges()) { ++statMerges; statBiggest = std::max(statBiggest, int(m.fruit)); biggest = std::max(biggest, int(m.fruit)); }
             if (biggest >= 0) MergeChime(biggest, 1);
             bursts.clear(); combo = 0; danger = 0.0f;
+            mergeFx.update(dt, WheelTargetDeg());
             return;
         }
         int chime = -1;
@@ -720,8 +722,12 @@ public:
             comboPop = 1.0f;
             bursts.push_back({m.position, m.radius, m.fruit, 0.0f, std::min(1.0f + 0.4f * float(combo - 1), 2.6f)});
             if (bursts.size() > RaymarchRenderer::kMaxBursts) bursts.erase(bursts.begin());
+            glm::vec2 at, edge;
+            if (ProjectPx(m.position, at) && ProjectPx(m.position + state.cam.basis()[0] * m.radius, edge))
+                mergeFx.merge(at, glm::length(edge - at), int(m.fruit), FruitManager::getFruitProperties(Fruit(int(m.fruit) - 1)).merge_points, combo);
         }
         if (chime >= 0) MergeChime(chime, combo);
+        if (mergeFx.update(dt, WheelTargetDeg()) > 0) PlaySfx(uiSounds[0]);   // the reel clicks past a slot
         for (auto& b : bursts) b.progress += dt / kBurstSeconds;
         bursts.erase(std::remove_if(bursts.begin(), bursts.end(), [](const BurstInstance& b) { return b.progress >= 1.0f; }),
                      bursts.end());
@@ -1006,7 +1012,7 @@ public:
     float scoreShown = 0.0f, scorePop = 0.0f, comboShown = 0.0f, homeShown = 0.0f;
     float playClock = 0.0f;           // seconds of play since Reset (starter chips fade out)
     float hudLastTime = -1.0f;
-    float wheelAngleShown = 0.0f;     // degrees of slot 0 on the evolution wheel, eased toward WheelTargetDeg()
+    MergeFx mergeFx{kWheelHeldDeg};   // the "+N" popups, sparks and the wheel's slot-reel spin
     bool howToFromGame = false;    // ? in play opened How to play; Back returns to the game
 
     int HudButtonAt(glm::vec2 p) const {
@@ -1048,10 +1054,11 @@ public:
         playClock += dt;
         RenderDropGuide(aim);
         RenderEffectsUI();
+        RenderMergeFx();
         RenderRingTags(aim);
         RenderScoreCard(dt);
         RenderHudButtons(dt);
-        RenderEvolutionWheel(dt);
+        RenderEvolutionWheel();
         RenderDepthStrip(aim);
         RenderSliceDial(dt);
         hudVisible[HudSkip] = false;   // RenderTutorial shows it while the coach is up
@@ -1071,9 +1078,10 @@ public:
         TextRenderer& t = *t_rend;
         const float u = UiScale(), m = HudMargin();
         const int pts = int(physics_solver->total_points);
-        if (float(pts) > scoreShown + 0.5f && scoreShown >= 0.0f) scorePop = 1.0f;
-        scoreShown += (float(pts) - scoreShown) * std::min(1.0f, dt * 10.0f);
-        if (std::abs(float(pts) - scoreShown) < 0.5f) scoreShown = float(pts);
+        const float banked = float(pts - mergeFx.pointsInFlight());   // counts up as each "+N" lands
+        if (mergeFx.landed() > 0) scorePop = 1.0f;
+        ui::approach(scoreShown, banked, dt, 9.0f);
+        if (std::abs(banked - scoreShown) < 0.5f) scoreShown = banked;
         scorePop = std::max(0.0f, scorePop - dt * 3.5f);
         ui::Rect r{m, m, 236.0f * u, 96.0f * u};
         ui::glazePanel(t, r, u, 1.0f, 22.0f * u);
@@ -1117,6 +1125,36 @@ public:
     }
     int lastCombo = 0;                // the combo the fading pill shows
 
+    // Where a "+N" lands: the score's digits on the score card.
+    glm::vec2 ScoreDigitsPx() const { const float u = UiScale(); return {HudMargin() + 60.0f * u, HudMargin() + 52.0f * u}; }
+
+    // Merge juice on the HUD: sparks thrown from each merge, and its "+N", which pops and rises at the
+    // fruit, then arcs into the score (the score counts up as it lands).
+    void RenderMergeFx() {
+        TextRenderer& t = *t_rend;
+        const float u = UiScale();
+        const glm::vec3 sparkCols[] = {ui::kGold, ui::kCoral, ui::kCream, ui::kRose};
+        for (const MergeFx::Spark& sp : mergeFx.sparks()) {
+            const float a = 1.0f - sp.age / sp.life, sz = sp.size * u * (0.5f + 0.5f * a);
+            const glm::vec2 tail = sp.p - sp.v * 0.025f;
+            t.Shape(UiShape::capsule(tail, sp.p, sz).fill(sparkCols[sp.colour], a));
+        }
+        FaceScope f(t, TextRenderer::Display);
+        const glm::vec2 goal = ScoreDigitsPx();
+        for (const MergeFx::Popup& pp : mergeFx.popups()) {
+            const std::string s = "+" + ui::thousands(pp.points);
+            const float rise = ui::clamp01(pp.age / MergeFx::kPopSeconds), fly = ui::clamp01((pp.age - MergeFx::kPopSeconds) / MergeFx::kFlySeconds);
+            const glm::vec2 top = pp.from - glm::vec2(0.0f, 48.0f * u * ui::easeOutCubic(rise));
+            const glm::vec2 ctrl(top.x, std::min(top.y, goal.y) - 60.0f * u);   // an arc up and over to the score
+            const float e = fly * fly;
+            const glm::vec2 at = (1.0f - e) * (1.0f - e) * top + 2.0f * (1.0f - e) * e * ctrl + e * e * goal;
+            const float sc = 0.95f * u * pp.scale * ui::easeOutBack(rise * 1.6f) * (1.0f - 0.45f * e);
+            const float w = t.GetTextWidth(s, sc), h = t.CapHeight(sc);
+            t.RenderText(s, at.x - w * 0.5f + 2.0f * u, at.y - h * 0.5f + 3.0f * u, sc, ui::kShadow, 0.6f);
+            t.RenderText(s, at.x - w * 0.5f, at.y - h * 0.5f, sc, glm::mix(ui::kGold, ui::kCream, 0.25f * (1.0f - rise)));
+        }
+    }
+
     // The evolution wheel peeks into the bottom-right corner, its centre just past the screen corner. Twelve
     // equal 30 degree slots: Cherry..Watermelon clockwise, then one empty slot as the break. It turns so the
     // held fruit sits at 210 degrees (screen angles, +x right, +y down), the next fruit it merges into at
@@ -1127,19 +1165,15 @@ public:
     float WheelTargetDeg() const { return kWheelHeldDeg - 360.0f / kWheelSlots * int(nextFruit); }   // angle of slot 0
     float WheelReserve() const { return 175.0f * UiScale(); }   // the wheel's footprint along the bottom edge, from the right edge
 
-    void RenderEvolutionWheel(float dt) {
+    void RenderEvolutionWheel() {
         TextRenderer& t = *t_rend;
         const float u = UiScale();
         const int n = int(WATERMELON) + 1;
         const float outerR = 186.0f * u, orbit = 148.0f * u, innerR = 106.0f * u, ring = 3.4f * u, ringW = 1.6f * u;
         const float rC = FruitManager::getFruitProperties(CHERRY).radius, rW = FruitManager::getFruitProperties(WATERMELON).radius;
-        float diff = std::fmod(WheelTargetDeg() - wheelAngleShown, 360.0f);   // shortest way round
-        if (diff > 180.0f) diff -= 360.0f;
-        if (diff < -180.0f) diff += 360.0f;
-        ui::approach(wheelAngleShown, wheelAngleShown + diff, dt, 11.0f);
         const glm::vec2 c(Width + 14.0f * u, Height + 14.0f * u);
         auto on = [&](float deg, float r) { const float a = glm::radians(deg); return c + glm::vec2(std::cos(a), std::sin(a)) * r; };
-        auto slotDeg = [&](int i) { return wheelAngleShown + 360.0f / kWheelSlots * i; };
+        auto slotDeg = [&](int i) { return mergeFx.angle() + 360.0f / kWheelSlots * i; };
         t.Shape(UiShape::circle(c + glm::vec2(-3.0f * u, -5.0f * u), outerR).fill(ui::kShadow, 0.35f).soft(14.0f * u));
         t.Shape(UiShape::circle(c, outerR).fill(ui::kGlaze2, 0.75f));
         t.Shape(UiShape::circle(c, innerR).fill(ui::kGlaze, 0.9f));   // the hub, so the ring reads as a dial
@@ -1152,15 +1186,28 @@ public:
             const float L = (next ? 6.0f : 3.0f) * u, Wd = (next ? 7.0f : 3.5f) * u;
             t.Shape(UiShape::tri(p + tan * L, p - tan * L + nrm * Wd, p - tan * L - nrm * Wd).fill(next ? ui::kEdge : ui::kClay, next ? 1.0f : 0.8f));
         }
+        // While a merge's spin holds, the slot it landed on is the one ringed: lit gold, popped, with a
+        // ring wave (two for the biggest fruit yet this game).
+        const int lit = mergeFx.litFruit();
+        const float k = mergeFx.litAge() / MergeFx::kHoldSeconds;
         for (int i = 0; i < n; ++i) {
-            const bool held = i == int(nextFruit);
-            const float r = u * glm::mix(11.0f, 23.0f, std::sqrt((FruitManager::getFruitProperties(Fruit(i)).radius - rC) / (rW - rC)));
+            const bool held = lit < 0 && i == int(nextFruit), landed = i == lit;
+            float r = u * glm::mix(11.0f, 23.0f, std::sqrt((FruitManager::getFruitProperties(Fruit(i)).radius - rC) / (rW - rC)));
             const glm::vec2 p = on(slotDeg(i), orbit);
-            if (held) {
-                t.Shape(UiShape::circle(p, r + ring).fill(ui::kEdge, 0.35f).soft(6.0f * u));
-                t.Shape(UiShape::circle(p, r + ring).ring(ringW).fill(ui::kCream, 0.95f));
+            if (landed) {
+                const float pop = mergeFx.litAge() > 0.0f ? 1.0f + 0.35f * std::sin(glm::pi<float>() * ui::clamp01(k * 2.5f)) : 1.0f;
+                t.Shape(UiShape::circle(p, (r + ring) * pop * 1.5f).fill(ui::kGold, 0.55f * (1.0f - k)).soft(14.0f * u));
+                for (int w = 0; w < (mergeFx.litIsNewBest() ? 2 : 1); ++w) {
+                    const float kw = ui::clamp01(k * 1.6f - 0.35f * w);
+                    if (kw > 0.0f && kw < 1.0f) t.Shape(UiShape::circle(p, r + ring + 46.0f * u * ui::easeOutCubic(kw)).ring(3.0f * u * (1.0f - kw)).fill(ui::kGold, 1.0f - kw));
+                }
+                r *= pop;
             }
-            DrawFruitIcon(p, r, i, held || i == int(nextFruit) + 1 ? 1.0f : 0.9f);
+            if (held || landed) {
+                t.Shape(UiShape::circle(p, r + ring).fill(ui::kEdge, landed ? 0.6f : 0.35f).soft(6.0f * u));
+                t.Shape(UiShape::circle(p, r + ring).ring(ringW).fill(landed ? ui::kGold : ui::kCream, 0.95f));
+            }
+            DrawFruitIcon(p, r, i, held || landed || i == int(nextFruit) + 1 ? 1.0f : 0.9f);
         }
     }
 
