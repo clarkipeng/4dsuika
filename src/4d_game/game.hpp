@@ -77,7 +77,7 @@ public:
     TextRenderer    *t_rend = nullptr;
     Shader          *text_shader = nullptr;
     Shader          *shape_shader = nullptr;
-    unsigned int    fruitIcon[int(WATERMELON) + 1] = {};   // Blender renders, tools/fruit_icons.py
+    unsigned int    fruitIcon[int(WATERMELON) + 1] = {};   // authored art, resources/icons
 
     PhysicSolver *physics_solver;
     tp::ThreadPool *thread_pool;
@@ -244,6 +244,7 @@ public:
         playClock = 0.0f; scoreShown = 0.0f; scorePop = 0.0f; lastCombo = 0;
         fm.initializeFruits();
         nextFruit = fm.getRandomFruit();
+        wheelAngleShown = WheelTargetDeg();
         state.reset();
         homing = false;
         State = GAME_ACTIVE;
@@ -995,7 +996,7 @@ public:
 
     // ------------------------------------------------------------------ HUD
     // HUD (docs/ui.md): the score card top left, three icon buttons top right
-    // with the merge ladder below them, the held fruit's tag beside the drop line,
+    // with the evolution wheel in the bottom-right corner, the held fruit's tag beside the drop line,
     // the w rail under the bowl and the slice dial in the bottom-left corner.
     // Debug read-outs and the axis gizmo only with F3.
     enum HudId { HudNone = -1, HudView = 0, HudHelp, HudPause, HudHome, HudSkip, kHudButtons };
@@ -1005,6 +1006,7 @@ public:
     float scoreShown = 0.0f, scorePop = 0.0f, comboShown = 0.0f, homeShown = 0.0f;
     float playClock = 0.0f;           // seconds of play since Reset (starter chips fade out)
     float hudLastTime = -1.0f;
+    float wheelAngleShown = 0.0f;     // degrees of slot 0 on the evolution wheel, eased toward WheelTargetDeg()
     bool howToFromGame = false;    // ? in play opened How to play; Back returns to the game
 
     int HudButtonAt(glm::vec2 p) const {
@@ -1047,10 +1049,9 @@ public:
         RenderDropGuide(aim);
         RenderEffectsUI();
         RenderRingTags();
-        RenderHeldTag(aim);
         RenderScoreCard(dt);
         RenderHudButtons(dt);
-        RenderLadder();
+        RenderEvolutionWheel(dt);
         RenderDepthStrip(aim);
         RenderSliceDial(dt);
         hudVisible[HudSkip] = false;   // RenderTutorial shows it while the coach is up
@@ -1116,56 +1117,50 @@ public:
     }
     int lastCombo = 0;                // the combo the fading pill shows
 
-    // The held fruit's name and place on the ladder, beside the drop line where the eyes are.
-    void RenderHeldTag(const Hit4& hit) {
-        if (!hit.hit) return;
-        TextRenderer& t = *t_rend;
-        const float u = UiScale(), m = HudMargin();
-        const glm::vec4 spawn = DropCenter(hit);
-        glm::vec2 c, edge;
-        if (!ProjectPx(spawn, c) || !ProjectPx(spawn + state.cam.basis()[0] * FruitManager::getFruitProperties(nextFruit).radius, edge)) return;
-        std::string name = kFruitNames[int(nextFruit)];
-        if (!name.empty()) name[0] = char(std::toupper((unsigned char)name[0]));
-        const std::string place = std::to_string(int(nextFruit) + 1) + " of " + std::to_string(int(WATERMELON) + 1);
-        float nameW, placeW;
-        const float ns = 0.78f * u, ps = 0.5f * u;
-        { FaceScope f(t, TextRenderer::Display); nameW = t.GetTextWidth(name, ns); }
-        { FaceScope f(t, TextRenderer::Body); placeW = t.GetTextWidth(place, ps); }
-        const float icon = 40.0f * u, w = std::max(nameW, placeW) + 32.0f * u + icon + 6.0f * u, h = 62.0f * u;
-        ui::Rect r{std::clamp(c.x + glm::length(edge - c) + 18.0f * u, m, Width - m - 70.0f * u - w), std::max(c.y - h * 0.5f, m), w, h};
-        ui::glazePanel(t, r, u, 1.0f, 14.0f * u);
-        DrawFruitIcon({r.x + 12.0f * u + icon * 0.5f, r.y + h * 0.5f}, icon * 0.43f, int(nextFruit), 1.0f);
-        const float tx = r.x + 16.0f * u + icon + 6.0f * u;
-        { FaceScope f(t, TextRenderer::Display); t.RenderText(name, tx, r.y + 11.0f * u, ns, ui::kInk); }
-        { FaceScope f(t, TextRenderer::Body); t.RenderText(place, tx, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
-    }
+    // The evolution wheel peeks into the bottom-right corner, its centre just past the screen corner. Twelve
+    // equal 30 degree slots: Cherry..Watermelon clockwise, then one empty slot as the break. It turns so the
+    // held fruit sits at 210 degrees (screen angles, +x right, +y down), the next fruit it merges into at
+    // 240, and the bright arrow between them at 225; the neighbours either side peek in at the screen edges.
+    // Icons stay upright, like a Ferris wheel.
+    static constexpr int kWheelSlots = 12;
+    static constexpr float kWheelHeldDeg = 210.0f;
+    float WheelTargetDeg() const { return kWheelHeldDeg - 360.0f / kWheelSlots * int(nextFruit); }   // angle of slot 0
+    float WheelReserve() const { return 175.0f * UiScale(); }   // the wheel's footprint along the bottom edge, from the right edge
 
-    // The merge ladder at the right edge: every fruit as its icon sized by its tier,
-    // the biggest on top, the held one ringed.
-    void RenderLadder() {
+    void RenderEvolutionWheel(float dt) {
         TextRenderer& t = *t_rend;
-        const float u = UiScale(), m = HudMargin();
+        const float u = UiScale();
         const int n = int(WATERMELON) + 1;
-        const float rMin = FruitManager::getFruitProperties(CHERRY).radius;
-        const float rMax = FruitManager::getFruitProperties(WATERMELON).radius;
-        const float step = 33.0f * u, pad = 22.0f * u;
-        const float h = step * float(n - 1) + 2.0f * pad, w = 56.0f * u;
-        ui::Rect r{Width - m - w, std::max((Height - h) * 0.5f, m + 44.0f * u + 18.0f * u), w, h};
-        ui::glazePanel(t, r, u, 1.0f, 16.0f * u);
-        const float cx = r.x + w * 0.5f;
-        auto at = [&](int i) { return glm::vec2(cx, r.y + pad + step * float(n - 1 - i)); };
-        auto radius = [&](int i) {
-            float k = (FruitManager::getFruitProperties(Fruit(i)).radius - rMin) / std::max(rMax - rMin, 1e-3f);
-            return glm::mix(10.0f * u, 16.0f * u, std::sqrt(k));
-        };
-        for (int i = 0; i + 1 < n; ++i) {   // an up-pointing chevron between neighbours: merge this way
-            glm::vec2 g = (at(i) + at(i + 1)) * 0.5f;
-            t.Shape(UiShape::tri({g.x - 3.0f * u, g.y + 2.0f * u}, {g.x + 3.0f * u, g.y + 2.0f * u}, {g.x, g.y - 2.5f * u}).fill(ui::kClay, 0.8f));
+        const float outerR = 186.0f * u, orbit = 148.0f * u, innerR = 106.0f * u, ring = 3.4f * u, ringW = 1.6f * u;
+        const float rC = FruitManager::getFruitProperties(CHERRY).radius, rW = FruitManager::getFruitProperties(WATERMELON).radius;
+        float diff = std::fmod(WheelTargetDeg() - wheelAngleShown, 360.0f);   // shortest way round
+        if (diff > 180.0f) diff -= 360.0f;
+        if (diff < -180.0f) diff += 360.0f;
+        ui::approach(wheelAngleShown, wheelAngleShown + diff, dt, 11.0f);
+        const glm::vec2 c(Width + 14.0f * u, Height + 14.0f * u);
+        auto on = [&](float deg, float r) { const float a = glm::radians(deg); return c + glm::vec2(std::cos(a), std::sin(a)) * r; };
+        auto slotDeg = [&](int i) { return wheelAngleShown + 360.0f / kWheelSlots * i; };
+        t.Shape(UiShape::circle(c + glm::vec2(-3.0f * u, -5.0f * u), outerR).fill(ui::kShadow, 0.35f).soft(14.0f * u));
+        t.Shape(UiShape::circle(c, outerR).fill(ui::kGlaze2, 0.75f));
+        t.Shape(UiShape::circle(c, innerR).fill(ui::kGlaze, 0.9f));   // the hub, so the ring reads as a dial
+        t.Shape(UiShape::circle(c, innerR).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.3f));
+        t.Shape(UiShape::circle(c, outerR).ring(std::max(1.0f, 1.2f * u)).fill(ui::kEdge, 0.38f));
+        for (int i = 0; i + 1 < n; ++i) {   // a tangent chevron mid-gap: merge this way
+            const float a = glm::radians(slotDeg(i) + 180.0f / kWheelSlots);
+            const glm::vec2 p = on(slotDeg(i) + 180.0f / kWheelSlots, orbit), tan(-std::sin(a), std::cos(a)), nrm(std::cos(a), std::sin(a));
+            const bool next = i == int(nextFruit);   // the merge the held fruit makes: bigger, bright
+            const float L = (next ? 6.0f : 3.0f) * u, Wd = (next ? 7.0f : 3.5f) * u;
+            t.Shape(UiShape::tri(p + tan * L, p - tan * L + nrm * Wd, p - tan * L - nrm * Wd).fill(next ? ui::kEdge : ui::kClay, next ? 1.0f : 0.8f));
         }
         for (int i = 0; i < n; ++i) {
             const bool held = i == int(nextFruit);
-            if (held) t.Shape(UiShape::circle(at(i), radius(i) + 4.5f * u).ring(1.8f * u).fill(ui::kInk, 0.95f));
-            DrawFruitIcon(at(i), radius(i), i, held ? 1.0f : 0.9f);
+            const float r = u * glm::mix(11.0f, 23.0f, std::sqrt((FruitManager::getFruitProperties(Fruit(i)).radius - rC) / (rW - rC)));
+            const glm::vec2 p = on(slotDeg(i), orbit);
+            if (held) {
+                t.Shape(UiShape::circle(p, r + ring).fill(ui::kEdge, 0.35f).soft(6.0f * u));
+                t.Shape(UiShape::circle(p, r + ring).ring(ringW).fill(ui::kCream, 0.95f));
+            }
+            DrawFruitIcon(p, r, i, held || i == int(nextFruit) + 1 ? 1.0f : 0.9f);
         }
     }
 
@@ -1199,12 +1194,13 @@ public:
         }
     }
 
-    // A fruit's icon for the HUD (the Blender render fills its square): soft shadow under it,
-    // then the picture, about 2.3 r wide so a fruit's body is about r in radius.
+    // A fruit's icon for the HUD: soft shadow under it, then the picture. The authored art fills about 80% of its
+    // square (measured over the eleven icons), so the square is kIconSpan * r wide for an icon of radius r.
+    static constexpr float kIconSpan = 2.5f;
     void DrawFruitIcon(glm::vec2 c, float r, int type, float alpha) {
         TextRenderer& t = *t_rend;
-        t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.25f * alpha).soft(std::max(2.0f, r * 0.3f)));
-        t.Image(fruitIcon[std::clamp(type, 0, int(WATERMELON))], c, r * 2.3f, alpha);
+        t.Shape(UiShape::circle(c + glm::vec2(0.0f, r * 0.3f), r * 0.85f).fill(ui::kShadow, 0.16f * alpha).soft(std::max(2.0f, r * 0.3f)));
+        t.Image(fruitIcon[std::clamp(type, 0, int(WATERMELON))], c, r * kIconSpan, alpha);
     }
 
     // View, help and pause: three round icon buttons top right. Names and keys are in the tooltips.
@@ -1390,8 +1386,9 @@ public:
         const float u = UiScale(), m = HudMargin();
         const float h = DepthStripHeight();
         const float left = m + h + 12.0f * u + 100.0f * u + 12.0f * u;   // after the slice dial and its Home pill
-        const float w = std::min(0.78f * Height, Width - left - m);
-        const float x = std::max((Width - w) * 0.5f, left);
+        const float right = WheelReserve();   // the evolution wheel in the opposite corner
+        const float w = std::min(0.78f * Height, Width - left - right);
+        const float x = std::clamp((Width - w) * 0.5f, left, std::max(left, Width - right - w));
         const float y = Height - h - m;
         const float pad = std::min(54.0f * u, w * 0.12f);
         auto screenX = [&](float d) { return x + w * 0.5f + d / span * (w * 0.5f - pad); };
