@@ -1,6 +1,7 @@
 #pragma once
 // What a merge sets off on the HUD, as plain state the game draws:
-//  - a "+N" that pops at the merge, then flies into the score; the score counts up only when it lands,
+//  - a "+N" that pops at the merge, then flies into the score; the score counts up only when it lands.
+//    A chain adds into the "+N" still hovering, which grows and pops with each merge,
 //  - sparks thrown from the merge,
 //  - the evolution wheel spun like a slot reel to the fruit the merge made: it ticks past each slot,
 //    clunks to a stop on it, holds it lit, then turns back to the held fruit.
@@ -15,7 +16,7 @@
 
 class MergeFx {
 public:
-    struct Popup { glm::vec2 from; int points; int fruit; float age; float scale; };
+    struct Popup { glm::vec2 from; int points; int fruit; float age; float scale; float bump; };
     struct Spark { glm::vec2 p, v; int colour; float age, life, size; };
 
     static constexpr float kPopSeconds = 0.45f;   // the "+N" pops and rises at the merge
@@ -34,7 +35,17 @@ public:
     // A merge at `at` (pixels) by a fruit `px` pixels in radius, making `fruit`, worth `points`.
     void merge(glm::vec2 at, float px, int fruit, int points, int combo) {
         const int chain = std::min(combo - 1, 4);
-        pops.push_back({at, points, fruit, 0.0f, 1.0f + 0.08f * float(std::min(fruit, 10)) + 0.12f * float(chain)});
+        const float scale = 1.0f + 0.08f * float(std::min(fruit, 10)) + 0.12f * float(chain);
+        if (combo >= 2 && !pops.empty() && pops.back().age < kPopSeconds) {   // the chain's "+N" grows in place
+            Popup& p = pops.back();
+            p.points += points;
+            p.fruit = std::max(p.fruit, fruit);
+            p.scale = std::max(p.scale, scale);
+            p.age = std::min(p.age, kPopSeconds * 0.5f);   // it keeps hovering while the chain runs
+            p.bump = 1.0f;
+        } else {
+            pops.push_back({at, points, fruit, 0.0f, scale, 0.0f});
+        }
         std::uniform_real_distribution<float> U(0.0f, 1.0f);
         const int n = 8 + 2 * fruit + 3 * chain;
         for (int i = 0; i < n; ++i) {
@@ -49,7 +60,7 @@ public:
     // Advance by dt with `heldAngle` the wheel angle that puts the held fruit on the pointer.
     // Returns how many slots the reel ticked past (one click each).
     int update(float dt, float heldAngle) {
-        for (Popup& p : pops) p.age += dt;
+        for (Popup& p : pops) { p.age += dt; p.bump = std::max(0.0f, p.bump - dt * 5.0f); }
         const auto done = std::remove_if(pops.begin(), pops.end(), [](const Popup& p) { return p.age >= kPopSeconds + kFlySeconds; });
         landedNow = int(pops.end() - done);
         pops.erase(done, pops.end());

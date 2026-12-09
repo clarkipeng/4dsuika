@@ -1087,8 +1087,9 @@ public:
         ui::glazePanel(t, r, u, 1.0f, 22.0f * u);
         FaceScope f(t, TextRenderer::Display);
         t.RenderText("SCORE", r.x + 20.0f * u, r.y + 14.0f * u, 0.5f * u, ui::kTerracotta);
-        const int best = std::max(high_score, pts);
-        const bool record = pts > 0 && pts >= high_score && high_score > 0;
+        const int shown = int(banked);
+        const int best = std::max(high_score, shown);
+        const bool record = shown > 0 && shown >= high_score && high_score > 0;
         if (best > 0) {
             const std::string b = ui::thousands(best);
             const float bs = 0.55f * u, bw = t.GetTextWidth(b, bs);
@@ -1129,7 +1130,7 @@ public:
     glm::vec2 ScoreDigitsPx() const { const float u = UiScale(); return {HudMargin() + 60.0f * u, HudMargin() + 52.0f * u}; }
 
     // Merge juice on the HUD: sparks thrown from each merge, and its "+N", which pops and rises at the
-    // fruit, then arcs into the score (the score counts up as it lands).
+    // fruit (a chain's grows and pops with each merge), then arcs into the score (the score counts up as it lands).
     void RenderMergeFx() {
         TextRenderer& t = *t_rend;
         const float u = UiScale();
@@ -1148,7 +1149,7 @@ public:
             const glm::vec2 ctrl(top.x, std::min(top.y, goal.y) - 60.0f * u);   // an arc up and over to the score
             const float e = fly * fly;
             const glm::vec2 at = (1.0f - e) * (1.0f - e) * top + 2.0f * (1.0f - e) * e * ctrl + e * e * goal;
-            const float sc = 0.95f * u * pp.scale * ui::easeOutBack(rise * 1.6f) * (1.0f - 0.45f * e);
+            const float sc = 1.1f * u * pp.scale * ui::easeOutBack(rise * 1.6f) * (1.0f + 0.35f * pp.bump) * (1.0f - 0.45f * e);
             const float w = t.GetTextWidth(s, sc), h = t.CapHeight(sc);
             t.RenderText(s, at.x - w * 0.5f + 2.0f * u, at.y - h * 0.5f + 3.0f * u, sc, ui::kShadow, 0.6f);
             t.RenderText(s, at.x - w * 0.5f, at.y - h * 0.5f, sc, glm::mix(ui::kGold, ui::kCream, 0.25f * (1.0f - rise)));
