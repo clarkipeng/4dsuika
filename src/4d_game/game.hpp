@@ -1049,7 +1049,6 @@ public:
         RenderDropGuide(aim);
         RenderEffectsUI();
         RenderRingTags();
-        RenderHeldTag(aim);
         RenderScoreCard(dt);
         RenderHudButtons(dt);
         RenderEvolutionWheel(dt);
@@ -1117,30 +1116,6 @@ public:
         }
     }
     int lastCombo = 0;                // the combo the fading pill shows
-
-    // The held fruit's name and place on the ladder, beside the drop line where the eyes are.
-    void RenderHeldTag(const Hit4& hit) {
-        if (!hit.hit) return;
-        TextRenderer& t = *t_rend;
-        const float u = UiScale(), m = HudMargin();
-        const glm::vec4 spawn = DropCenter(hit);
-        glm::vec2 c, edge;
-        if (!ProjectPx(spawn, c) || !ProjectPx(spawn + state.cam.basis()[0] * FruitManager::getFruitProperties(nextFruit).radius, edge)) return;
-        std::string name = kFruitNames[int(nextFruit)];
-        if (!name.empty()) name[0] = char(std::toupper((unsigned char)name[0]));
-        const std::string place = std::to_string(int(nextFruit) + 1) + " of " + std::to_string(int(WATERMELON) + 1);
-        float nameW, placeW;
-        const float ns = 0.78f * u, ps = 0.5f * u;
-        { FaceScope f(t, TextRenderer::Display); nameW = t.GetTextWidth(name, ns); }
-        { FaceScope f(t, TextRenderer::Body); placeW = t.GetTextWidth(place, ps); }
-        const float icon = 40.0f * u, w = std::max(nameW, placeW) + 32.0f * u + icon + 6.0f * u, h = 62.0f * u;
-        ui::Rect r{std::clamp(c.x + glm::length(edge - c) + 18.0f * u, m, Width - m - 70.0f * u - w), std::max(c.y - h * 0.5f, m), w, h};
-        ui::glazePanel(t, r, u, 1.0f, 14.0f * u);
-        DrawFruitIcon({r.x + 12.0f * u + icon * 0.5f, r.y + h * 0.5f}, icon * 0.4f, int(nextFruit), 1.0f);
-        const float tx = r.x + 16.0f * u + icon + 6.0f * u;
-        { FaceScope f(t, TextRenderer::Display); t.RenderText(name, tx, r.y + 11.0f * u, ns, ui::kInk); }
-        { FaceScope f(t, TextRenderer::Body); t.RenderText(place, tx, r.y + h - 13.0f * u - t.CapHeight(ps), ps, ui::kClayDeep); }
-    }
 
     // The evolution wheel peeks into the bottom-right corner, its centre just past the screen corner. Twelve
     // equal 30 degree slots: Cherry..Watermelon clockwise, then one empty slot as the break. It turns so the
