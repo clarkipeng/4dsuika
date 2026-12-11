@@ -1087,7 +1087,7 @@ public:
         ui::glazePanel(t, r, u, 1.0f, 22.0f * u);
         FaceScope f(t, TextRenderer::Display);
         t.RenderText("SCORE", r.x + 20.0f * u, r.y + 14.0f * u, 0.5f * u, ui::kTerracotta);
-        const int shown = int(banked);
+        const int shown = int(std::lround(scoreShown));   // the star and best move with the count-up, never ahead of it
         const int best = std::max(high_score, shown);
         const bool record = shown > 0 && shown >= high_score && high_score > 0;
         if (best > 0) {
