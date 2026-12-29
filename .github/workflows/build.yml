@@ -10,21 +10,45 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Build on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    # Only installed third-party libraries and headers. PR saves are scoped
+    # to their merge ref. Tags always build from source, without any cache.
+    - name: Identify runner image
+      id: image
+      shell: bash
+      run: echo "version=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v4
+      id: deps
+      if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+      with:
+        path: ${{ runner.temp }}/suika-deps
+        key: deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
 
     - name: Configure CMake
-      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      shell: bash
+      run: |
+        args=()
+        if [[ "${{ steps.deps.outputs.cache-hit }}" == true ]]; then
+          args+=("-DSUIKA_DEPS_PREFIX=$RUNNER_TEMP/suika-deps")
+        fi
+        if [[ "$RUNNER_OS" == macOS ]]; then args+=(-G Ninja); fi
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
 
     - name: Build
       run: cmake --build build --config Release -j 4
@@ -34,17 +58,33 @@ jobs:
         cd build
         cpack -C Release
 
-    - name: Release
-      uses: softprops/action-gh-release@v1
-      if: startsWith(github.ref, 'refs/tags/v')
-      with:
-        files: build/*.zip
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Install dependencies for subsequent builds
+      if: steps.deps.outcome == 'success' && steps.deps.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        for lib in glm glfw sdl2 sdl2_mixer freetype; do
+          cmake --install "build/_deps/$lib-build" --config Release --prefix "$RUNNER_TEMP/suika-deps"
+        done
 
     - name: Upload Artifacts
       uses: actions/upload-artifact@v4
       with:
         name: 4d_game-${{ matrix.os }}
         path: build/*.zip
-        if-no-files-found: warn
+        if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: 4d_game-*
+        merge-multiple: true
+    - uses: softprops/action-gh-release@v1
+      with:
+        files: '*.zip'
+        fail_on_unmatched_files: true

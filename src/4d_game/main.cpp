@@ -64,7 +64,7 @@ Game game(SCREEN_WIDTH, SCREEN_HEIGHT);
 //   --bench N              render N frames as fast as possible, print timings
 //   --mute                do not initialize, load, or play audio
 //   --scripted-playtest   headless demo sequence for screenshot/playtest jobs
-//   --playtest-seconds s   run deterministic drops/rotation for s simulated seconds
+//   --playtest-seconds s   simulate drops/rotation without a display unless rendering
 //   --pose-at t            camera pose of the scripted playtest at time t (seconds)
 //   --playtest-render dir  also render every 10th frame (timed) and save a frame
 //                          to dir every 30 simulated seconds
@@ -1205,6 +1205,17 @@ int main(int argc, char* argv[])
     Options opt = parseOptions(argc, argv);
     try {
 #ifndef __EMSCRIPTEN__
+        // The scripted player uses the same game and fixed updates without
+        // a GPU. Only --playtest-render needs the window and framebuffer.
+        if (opt.playtestSeconds > 0.0f && opt.playtestRender.empty()) {
+            FruitManager::initializeFruits();
+            game.state.windowWidth = game.Width = opt.width;
+            game.state.windowHeight = game.Height = opt.height;
+            game.laneSnap = opt.laneSnap;
+            game.effectsOn = !opt.noFx;
+            game.logEvents = opt.logEvents;
+            quitNow(runScriptedPlaytest(opt, 0));
+        }
         if (opt.headless()) {
             // Never show a window, take focus, or join the Dock.
 #ifdef __APPLE__

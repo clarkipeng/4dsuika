@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.14)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 cmake_policy(VERSION 3.14)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW) # rebuild when an archive changes
+endif()
 
 # Release builds for players (on by default in GitHub Actions): every
 # dependency built from source and linked statically, never taken from the
@@ -14,7 +17,7 @@ endif()
 option(SUIKA_PORTABLE "Self-contained release build" ${SUIKA_PORTABLE_DEFAULT})
 if(SUIKA_PORTABLE)
     # PNG, BZip2, HarfBuzz and Brotli are freetype's optional extras (off below).
-    foreach(pkg glfw3 SDL2 SDL2_mixer Freetype PNG BZip2 HarfBuzz BrotliDec)
+    foreach(pkg PNG BZip2 HarfBuzz BrotliDec)
         set(CMAKE_DISABLE_FIND_PACKAGE_${pkg} ON)
     endforeach()
     if(CMAKE_HOST_APPLE)
@@ -32,12 +35,26 @@ include(FetchContent)
 
 # --- Dependencies ---
 
+# A CI cache hit supplies only the install trees of these exact dependencies.
+# Never fall through to system packages in a portable build.
+if(SUIKA_PORTABLE)
+    foreach(pkg glm glfw3 SDL2 SDL2_mixer Freetype)
+        if(SUIKA_DEPS_PREFIX)
+            find_package(${pkg} CONFIG REQUIRED PATHS "${SUIKA_DEPS_PREFIX}" NO_DEFAULT_PATH)
+        endif()
+        set(CMAKE_DISABLE_FIND_PACKAGE_${pkg} ON)
+    endforeach()
+    set(BUILD_SHARED_LIBS OFF)
+    set(GLM_BUILD_INSTALL ON CACHE BOOL "" FORCE)
+    set(SDL2_DISABLE_INSTALL OFF CACHE BOOL "" FORCE)
+endif()
+
 find_package(glm CONFIG QUIET)
 if(NOT TARGET glm::glm)
     FetchContent_Declare(
         glm
-        GIT_REPOSITORY https://github.com/g-truc/glm.git
-        GIT_TAG 1.0.1
+        URL https://codeload.github.com/g-truc/glm/tar.gz/refs/tags/1.0.1
+        URL_HASH SHA256=9f3174561fd26904b23f0db5e560971cbf9b3cbda0b280f04d5c379d03bf234c
     )
     FetchContent_MakeAvailable(glm)
 endif()
@@ -49,13 +66,13 @@ if(NOT EMSCRIPTEN)
     else()
         FetchContent_Declare(
             glfw
-            GIT_REPOSITORY https://github.com/glfw/glfw.git
-            GIT_TAG 3.3.8
+            URL https://codeload.github.com/glfw/glfw/tar.gz/refs/tags/3.3.8
+            URL_HASH SHA256=f30f42e05f11e5fc62483e513b0488d5bceeab7d9c5da0ffe2252ad81816c713
         )
         set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
         set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
         set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-        set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+        set(GLFW_INSTALL ${SUIKA_PORTABLE} CACHE BOOL "" FORCE)
         FetchContent_MakeAvailable(glfw)
         set(SUIKA_GLFW_TARGET glfw)
     endif()
@@ -68,8 +85,8 @@ if(NOT EMSCRIPTEN)
     else()
         FetchContent_Declare(
             SDL2
-            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG release-2.30.3
+            URL https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-2.30.3
+            URL_HASH SHA256=ba67e012a3b0cfba2987f486ebbff13a517905e32bae627f07a327edb10dfd85
         )
         set(SDL_STATIC ON CACHE BOOL "" FORCE)
         set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -86,8 +103,8 @@ if(NOT EMSCRIPTEN)
     else()
         FetchContent_Declare(
             SDL2_mixer
-            GIT_REPOSITORY https://github.com/libsdl-org/SDL_mixer.git
-            GIT_TAG release-2.6.3
+            URL https://codeload.github.com/libsdl-org/SDL_mixer/tar.gz/refs/tags/release-2.6.3
+            URL_HASH SHA256=91dd065e9e63f499e5317350b110184b0ba96bc5f63c39b3a9939a136c40c035
         )
         set(SDL2_MIXER_VENDORED ON CACHE BOOL "" FORCE)
         set(SDL2_MIXER_SAMPLES OFF CACHE BOOL "" FORCE)
@@ -115,8 +132,8 @@ if(NOT EMSCRIPTEN)
     else()
         FetchContent_Declare(
             freetype
-            GIT_REPOSITORY https://github.com/freetype/freetype.git
-            GIT_TAG VER-2-13-2
+            URL https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-13-2
+            URL_HASH SHA256=427201f5d5151670d05c1f5b45bef5dda1f2e7dd971ef54f0feaaa7ffd2ab90c
         )
         set(FT_WITH_ZLIB ON CACHE BOOL "" FORCE)
         set(FT_WITH_BZIP2 OFF CACHE BOOL "" FORCE)
@@ -238,6 +255,9 @@ endif()
 
 # Packaging: 4D-Suika-<version>-windows.zip / -macos.zip
 if(WIN32 OR APPLE)
+    add_custom_target(check-gameplay
+        COMMAND "${CMAKE_COMMAND}" "-DGAME=$<TARGET_FILE:4d_game>" -P "${CMAKE_SOURCE_DIR}/cmake/playtest.cmake"
+        DEPENDS 4d_game VERBATIM)
     set(CPACK_GENERATOR "ZIP")
     set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)
     set(CPACK_COMPONENTS_ALL game)
@@ -248,14 +268,18 @@ if(WIN32 OR APPLE)
     endif()
     # Smoke test the zip as a player gets it, right after cpack makes it: a
     # 120 s scripted playtest from the unpacked copy, ignoring the source tree.
-    # On by default in CI on macOS; Windows runners have no OpenGL 3.3.
-    if(APPLE AND DEFINED ENV{GITHUB_ACTIONS})
+    # The simulation runs without a display on both platforms.
+    if(DEFINED ENV{GITHUB_ACTIONS})
         set(SUIKA_SMOKE_DEFAULT ON)
     else()
         set(SUIKA_SMOKE_DEFAULT OFF)
     endif()
     option(SUIKA_SMOKE "Smoke test the release zip after packaging" ${SUIKA_SMOKE_DEFAULT})
     if(SUIKA_SMOKE)
+        set(CPACK_SUIKA_RESOURCES "${CMAKE_SOURCE_DIR}/resources")
+        if(APPLE OR NOT DEFINED ENV{GITHUB_ACTIONS})
+            set(CPACK_SUIKA_RENDER ON)
+        endif()
         set(CPACK_POST_BUILD_SCRIPTS "${CMAKE_SOURCE_DIR}/cmake/smoke-zip.cmake")
     endif()
 endif()
