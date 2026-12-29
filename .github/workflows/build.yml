@@ -40,15 +40,9 @@ jobs:
         path: ${{ runner.temp }}/suika-deps
         key: deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
 
-    - name: Set up MSVC for Ninja
-      if: runner.os == 'Windows'
-      shell: cmd
-      run: |
-        for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-        if not defined VCToolsInstallDir exit /b 1
-        set INCLUDE>>"%GITHUB_ENV%"
-        set LIB>>"%GITHUB_ENV%"
-        set PATH>>"%GITHUB_ENV%"
+    - name: Check playtest failure handling
+      if: runner.os == 'macOS'
+      run: bash cmake/test-playtest.sh
 
     - name: Configure CMake
       shell: bash
@@ -57,7 +51,8 @@ jobs:
         if [[ "${{ steps.deps.outputs.cache-hit }}" == true ]]; then
           args+=("-DSUIKA_DEPS_PREFIX=$RUNNER_TEMP/suika-deps")
         fi
-        cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
+        if [[ "$RUNNER_OS" == macOS ]]; then args+=(-G Ninja); fi
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
 
     - name: Build
       run: cmake --build build --config Release -j 4
