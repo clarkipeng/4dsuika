@@ -5,13 +5,13 @@ CMAKE = cmake
 NICE = nice -n 10
 JOBS = 4
 
-.PHONY: all build run clean package video gameplay turntable view-compare site-clips web web-serve
+.PHONY: all build test run clean package video gameplay turntable view-compare site-clips web web-serve
 
 all: build
 
-build:
+build test:
 	$(NICE) $(CMAKE) -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Release
-	$(NICE) $(CMAKE) --build $(BUILD_DIR) --config Release -j $(JOBS)
+	$(NICE) $(CMAKE) --build $(BUILD_DIR) --config Release -j $(JOBS) $(if $(filter test,$@),--target check-gameplay)
 
 run: build
 	./$(BUILD_DIR)/4d_game.app/Contents/MacOS/4d_game

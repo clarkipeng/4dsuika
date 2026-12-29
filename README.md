@@ -64,10 +64,18 @@ make run
 `4d_game --headless --record dir --camera-path file` dumps deterministic fixed-timestep frames (F9 records a live game), and `make video` stitches them with ffmpeg. See [docs/recording.md](docs/recording.md).
 
 ### Scripted playtest
-`4d_game --headless --mute --playtest-seconds 600` runs ten simulated minutes of deterministic drops while rotating through 4D and prints placement, merge, loss, and score stats.
+
+Run `make test` on macOS or `cmake --build build --config Release --target check-gameplay` in a configured desktop build. The scripted player rotates the scene, attempts 160 drops over 7,200 ticks and checks that fruit land and merge. It needs no display or audio device.
+
+For a longer run, use `4d_game --headless --mute --playtest-seconds 600`. Add `--playtest-render dir` with an existing directory to exercise OpenGL and save frames.
 
 ## Platform-Specific Building (CI/CD)
-GitHub Actions builds `4D-Suika-<version>-windows.zip` and `4D-Suika-<version>-macos.zip` (one universal app for Apple Silicon and Intel) on every push. In CI `SUIKA_PORTABLE` is on: every dependency is built from source and linked statically. `cmake/smoke-zip.cmake` (on with `-DSUIKA_SMOKE=ON`, and in macOS CI) unpacks the zip after cpack, checks its layout and runs a 120 s scripted playtest from it (`SUIKA_SHIPPED=1` so the game ignores the source tree). GitHub's runners have no usable OpenGL (macOS only gets the layout check), so run the playtest on real machines before a release: `4d_game --headless --mute --playtest-seconds 120`. A `v*` tag also attaches both zips to a GitHub release; tags publish to players, so only on the PI's word. The game finds `resources/` next to the executable or inside the app bundle, wherever the zip is unpacked.
+
+GitHub Actions builds a Windows ZIP and a universal macOS ZIP (Apple Silicon and Intel). Portable builds link static dependencies built from pinned source archives. The workflow reuses only installed dependencies when the runner image, architecture, CMake inputs and workflow match. A `v*` tag rebuilds from source and publishes both ZIPs to players. Tag only on the PI's word.
+
+Both jobs unpack the new ZIP, compare its resources with the source files and run the packaged game with `SUIKA_SHIPPED=1`. Windows runs the simulation directly. macOS first tries rendering every tenth tick and saving four snapshots. Only the hosted runner's GLFW window creation failure allows a retry without graphics.
+
+Before release, check rendering on a machine with OpenGL. Configure with `-DSUIKA_SMOKE=ON`, rebuild and run `cpack -C Release` in the build directory. Local packaging with this option requires the full rendered playtest.
 
 ### Manual Build
 If you prefer manual building with CMake:
