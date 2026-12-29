@@ -253,11 +253,14 @@ if(WIN32)
     include(InstallRequiredSystemLibraries)
 endif()
 
-# Packaging: 4D-Suika-<version>-windows.zip / -macos.zip
-if(WIN32 OR APPLE)
+if(NOT EMSCRIPTEN)
     add_custom_target(check-gameplay
         COMMAND "${CMAKE_COMMAND}" "-DGAME=$<TARGET_FILE:4d_game>" -P "${CMAKE_SOURCE_DIR}/cmake/playtest.cmake"
         DEPENDS 4d_game VERBATIM)
+endif()
+
+# Packaging: 4D-Suika-<version>-windows.zip / -macos.zip
+if(WIN32 OR APPLE)
     set(CPACK_GENERATOR "ZIP")
     set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)
     set(CPACK_COMPONENTS_ALL game)
@@ -276,6 +279,7 @@ if(WIN32 OR APPLE)
     endif()
     option(SUIKA_SMOKE "Smoke test the release zip after packaging" ${SUIKA_SMOKE_DEFAULT})
     if(SUIKA_SMOKE)
+        set(CPACK_SUIKA_PORTABLE "${SUIKA_PORTABLE}")
         set(CPACK_SUIKA_RESOURCES "${CMAKE_SOURCE_DIR}/resources")
         if(APPLE OR NOT DEFINED ENV{GITHUB_ACTIONS})
             set(CPACK_SUIKA_RENDER ON)
